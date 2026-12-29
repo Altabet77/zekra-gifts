@@ -1,0 +1,1473 @@
+/* Standalone HTML/CSS/JS version of Zekra (ذكرى) — works directly via file:// with no server! */
+(function () {
+  'use strict';
+
+  const KEYS = {
+    gifts: 'zekra_static_gifts_v1',
+    config: 'zekra_static_config_v1',
+    adminSecret: 'zekra_static_admin_secret_v1',
+  };
+
+  const DEFAULT_SECRET = 'wmV35z2u1SA7aBhTUi2wMI8uy8KcaRVqy537SFO7mvw';
+  const COLOR_SWATCHES = ['#c45c4b', '#8f4f7f', '#2f6f6d', '#3e62a8', '#b87d2e', '#b84266'];
+  const EMOJI_CHOICES = ['✦', '🎂', '💛', '📌', '🎉', '🎓', '🌷', '🎁', '💌', '🔐', '🎙️', '🛠️', '📱', '✨', '🌟', '🎈', '📷', '🎬', '🎵', '🫶'];
+  const WALLPAPERS = [
+    { id: 'dots', label: 'ورق منقط' },
+    { id: 'cork', label: 'لوح فلين' },
+    { id: 'linen', label: 'نسيج كتان' },
+    { id: 'gradient-sunset', label: 'غروب دافئ' },
+    { id: 'gradient-ocean', label: 'محيط هادئ' },
+    { id: 'gradient-lavender', label: 'لافندر' },
+    { id: 'stars', label: 'ليلة نجوم' },
+  ];
+  const CARD_COLORS = [
+    { id: 'white', label: 'أبيض' },
+    { id: 'butter', label: 'أصفر دافئ' },
+    { id: 'blush', label: 'وردي' },
+    { id: 'mint', label: 'نعناعي' },
+    { id: 'lavender', label: 'لافندر' },
+    { id: 'sky', label: 'سماوي' },
+  ];
+  const OCCASION_PRESETS = {
+    'عيد ميلاد': { template: 'warm', accentColor: '#c45c4b', wallpaper: 'gradient-sunset' },
+    'ذكرى سنوية': { template: 'rose', accentColor: '#b84266', wallpaper: 'gradient-lavender' },
+    'حدث معين': { template: 'warm', accentColor: '#2f6f6d', wallpaper: 'cork' },
+    'احتفال بمناسبة': { template: 'warm', accentColor: '#b87d2e', wallpaper: 'dots' },
+    'تخرج': { template: 'starlight', accentColor: '#3e62a8', wallpaper: 'stars' },
+    'شكر وتقدير': { template: 'warm', accentColor: '#2f6f6d', wallpaper: 'linen' },
+  };
+  const SECTION_LABELS = {
+    branches: 'المسارات التفاعلية',
+    memories: 'الذكريات والرسائل',
+    secret: 'الرسالة السرية بسؤال',
+    closing: 'خاتمة الإهداء',
+  };
+
+  function defaultSiteConfig() {
+    return {
+      siteName: 'ذكرى',
+      logoEmoji: '✦',
+      logoUrl: '',
+      uiIcons: {
+        rooms: { label: 'أيقونة الغرف', emoji: '🚪', url: '' },
+        present: { label: 'أيقونة العرض التقديمي', emoji: '▶', url: '' },
+        gift: { label: 'أيقونة صندوق الإهداء (المقدمة)', emoji: '🎁', url: '' },
+        secretLocked: { label: 'أيقونة الرسالة السرية (مغلقة)', emoji: '🔐', url: '' },
+        secretUnlocked: { label: 'أيقونة الرسالة السرية (مفتوحة)', emoji: '🔓', url: '' },
+        closing: { label: 'أيقونة الخاتمة', emoji: '✨', url: '' },
+      },
+      accentColor: '#c45c4b',
+      fontFamily: 'Cairo',
+      template: 'warm',
+      defaultWallpaper: 'dots',
+      heroBadge: 'مجاني · عربي بالكامل · يعمل مباشرة في المتصفح',
+      heroTitle: 'اصنع إهداءً رقميًا تفاعليًا يجمع الذكريات والأصوات والمفاجآت في مكان واحد',
+      heroSubtitle: 'بدل إرسال صور ورسائل متفرقة، اجمع لحظاتكم الجميلة في غرف ذكريات بأسلوب Padlet، وأضف مسارات تفاعلية وعرضًا تقديميًا ورسالة سرية.',
+      heroCtaText: 'ابدأ إنشاء إهدائك الآن ←',
+      footerText: 'منصة ذكرى للإهداءات التفاعلية — نسخة HTML مستقلة.',
+      features: [
+        { id: 'feat_1', emoji: '🎁', iconUrl: '', title: 'حائط وخلفيات قابلة للتغيير', description: 'اختر خلفية الحائط بأسلوب Padlet، أو ارفع صورة خاصة يتحكم بها منشئ الاحتفال.', visible: true },
+        { id: 'feat_2', emoji: '🚪', iconUrl: '', title: 'غرف للمناسبات', description: 'تصفّح كل مناسبة وشاهد أسماء المرسلين ومعاينة الرسائل وافتح أي غرفة مباشرة.', visible: true },
+        { id: 'feat_3', emoji: '▶', iconUrl: '', title: 'عرض تقديمي (شرائح)', description: 'خيار مدمج داخل إنشاء الإهداء لعرض الصور والفيديو والصوت بملء الشاشة.', visible: true },
+        { id: 'feat_4', emoji: '🔐', iconUrl: '', title: 'مسارات ورسالة سرية', description: 'مسار استرجاع ذكرى يدعم الصور والفيديو، ورسالة سرية تُفتح بسؤال خاص.', visible: true },
+        { id: 'feat_5', emoji: '🛠️', iconUrl: '', title: 'إدارة مرئية بالماوس', description: 'لوحة أدمن خاصة لتغيير الشعار والاسم والألوان وأماكن البوكسات بالسحب والإفلات.', visible: true },
+        { id: 'feat_6', emoji: '📱', iconUrl: '', title: 'يعمل دون خادم', description: 'موقع HTML/CSS/JS مستقل يمكنك فتحه مباشرة أو رفعه على أي استضافة مجانية.', visible: true },
+      ],
+      sections: [
+        { id: 'hero', label: 'الواجهة الرئيسية (Hero)', visible: true },
+        { id: 'categories', label: 'قسم الفئات والمناسبات', visible: true },
+        { id: 'features', label: 'صندوق المزايا', visible: true },
+        { id: 'saved', label: 'الإهداءات المحفوظة محليًا', visible: true },
+      ],
+      categories: [
+        { id: 'cat_birthday', occasion: 'عيد ميلاد', emoji: '🎂', iconUrl: '', title: 'يوم ميلاد', subtitle: 'بطاقات تهنئة ومفاجأة سرية', visible: true },
+        { id: 'cat_anniversary', occasion: 'ذكرى سنوية', emoji: '💛', iconUrl: '', title: 'ذكرى سنوية', subtitle: 'خط زمني لأجمل اللحظات', visible: true },
+        { id: 'cat_event', occasion: 'حدث معين', emoji: '📌', iconUrl: '', title: 'حدث معين', subtitle: 'توثيق رحلة أو لقاء مميز', visible: true },
+        { id: 'cat_celebration', occasion: 'احتفال بمناسبة', emoji: '🎉', iconUrl: '', title: 'احتفال بمناسبة', subtitle: 'زواج، نجاح، أو خبر سعيد', visible: true },
+        { id: 'cat_grad', occasion: 'تخرج', emoji: '🎓', iconUrl: '', title: 'تخرج وإنجاز', subtitle: 'تهاني الأهل والأصدقاء', visible: true },
+        { id: 'cat_thanks', occasion: 'شكر وتقدير', emoji: '🌷', iconUrl: '', title: 'شكر وتقدير', subtitle: 'رسائل امتنان لا تُنسى', visible: true },
+      ],
+    };
+  }
+
+  // Storage helpers
+  function readJson(key, fallback) {
+    try {
+      const raw = localStorage.getItem(key);
+      return raw ? JSON.parse(raw) : fallback;
+    } catch {
+      return fallback;
+    }
+  }
+  function writeJson(key, val) {
+    try {
+      localStorage.setItem(key, JSON.stringify(val));
+      return true;
+    } catch {
+      showToast('مساحة التخزين المحلية ممتلئة؛ استخدم صورًا أصغر أو روابط خارجية.', 'error');
+      return false;
+    }
+  }
+  function getAdminSecret() {
+    let s = localStorage.getItem(KEYS.adminSecret);
+    if (!s) {
+      s = DEFAULT_SECRET;
+      localStorage.setItem(KEYS.adminSecret, s);
+    }
+    return s;
+  }
+  function getSiteConfig() {
+    return { ...defaultSiteConfig(), ...readJson(KEYS.config, {}) };
+  }
+  function saveSiteConfig(cfg) {
+    return writeJson(KEYS.config, cfg);
+  }
+  function getGifts() {
+    return readJson(KEYS.gifts, []);
+  }
+  function saveGifts(list) {
+    return writeJson(KEYS.gifts, list);
+  }
+
+  // Utilities
+  function esc(str) {
+    return String(str ?? '')
+      .replace(/&/g, '&amp;')
+      .replace(/</g, '&lt;')
+      .replace(/>/g, '&gt;')
+      .replace(/"/g, '&quot;')
+      .replace(/'/g, '&#39;');
+  }
+  function makeToken(len) {
+    const bytes = new Uint8Array(len || 16);
+    if (window.crypto && window.crypto.getRandomValues) {
+      window.crypto.getRandomValues(bytes);
+    } else {
+      for (let i = 0; i < bytes.length; i++) bytes[i] = Math.floor(Math.random() * 256);
+    }
+    return Array.from(bytes, (b) => b.toString(16).padStart(2, '0')).join('');
+  }
+  function normalizeAr(text) {
+    return String(text || '')
+      .trim()
+      .toLowerCase()
+      .replace(/[\u064B-\u065F\u0670]/g, '')
+      .replace(/[أإآ]/g, 'ا')
+      .replace(/ة/g, 'ه')
+      .replace(/ى/g, 'ي')
+      .replace(/\s+/g, ' ');
+  }
+  function getInitial(name) {
+    const s = String(name || '').trim();
+    return s ? s.charAt(0) : '✦';
+  }
+  function formatDateAr(iso) {
+    if (!iso) return '';
+    try {
+      const d = new Date(iso);
+      if (Number.isNaN(d.getTime())) return iso;
+      return d.toLocaleDateString('ar-EG', { year: 'numeric', month: 'long', day: 'numeric' });
+    } catch {
+      return iso;
+    }
+  }
+  function showToast(msg, type) {
+    const box = document.getElementById('toast-container');
+    if (!box) return;
+    const el = document.createElement('div');
+    el.className = 'toast ' + (type || 'info');
+    el.textContent = msg;
+    box.appendChild(el);
+    setTimeout(() => {
+      el.style.opacity = '0';
+      el.style.transition = 'opacity 0.25s ease';
+      setTimeout(() => el.remove(), 260);
+    }, 3200);
+  }
+  function copyText(text) {
+    if (navigator.clipboard && navigator.clipboard.writeText) {
+      navigator.clipboard.writeText(text).then(() => showToast('تم نسخ الرابط', 'success')).catch(() => fallbackCopy(text));
+    } else {
+      fallbackCopy(text);
+    }
+  }
+  function fallbackCopy(text) {
+    const inp = document.createElement('input');
+    inp.value = text;
+    document.body.appendChild(inp);
+    inp.select();
+    document.execCommand('copy');
+    inp.remove();
+    showToast('تم نسخ الرابط', 'success');
+  }
+  function applyTheme(theme) {
+    const root = document.getElementById('app');
+    if (!root) return;
+    root.classList.remove('theme-warm', 'theme-starlight', 'theme-rose', 'font-Cairo', 'font-Tajawal', 'font-Amiri');
+    root.classList.add('theme-' + (theme.template || 'warm'));
+    root.classList.add('font-' + (theme.fontFamily || 'Cairo'));
+    root.style.setProperty('--accent', theme.accentColor || '#c45c4b');
+  }
+  function brandMark(cfg, size) {
+    const s = size || 38;
+    if (cfg && cfg.logoUrl) {
+      return `<img src="${esc(cfg.logoUrl)}" alt="" style="width:${s}px;height:${s}px;object-fit:contain;border-radius:11px;border:1px solid var(--border);background:#fff;padding:2px;" />`;
+    }
+    return `<span class="brand-mark" style="width:${s}px;height:${s}px;border-radius:12px;" aria-hidden="true">${esc((cfg && cfg.logoEmoji) || '✦')}</span>`;
+  }
+  function renderIcon(emoji, url, size) {
+    const s = size || 28;
+    if (url) {
+      return `<img src="${esc(url)}" alt="" style="width:${s}px;height:${s}px;object-fit:contain;border-radius:8px;vertical-align:middle;display:inline-block;" />`;
+    }
+    return esc(emoji || '✦');
+  }
+  function getUiIcon(cfg, key, fallbackEmoji, size) {
+    const entry = (cfg && cfg.uiIcons && cfg.uiIcons[key]) || { emoji: fallbackEmoji, url: '' };
+    return renderIcon(entry.emoji || fallbackEmoji, entry.url || '', size || 20);
+  }
+  function readFileAsDataUrl(file) {
+    return new Promise((resolve, reject) => {
+      if (!file) return reject(new Error('لم يتم اختيار ملف.'));
+      if (file.size > 4 * 1024 * 1024) {
+        return reject(new Error('في نسخة HTML المحلية يُفضّل ملف أصغر من 4 ميجابايت، أو الصق رابطًا مباشرًا.'));
+      }
+      const reader = new FileReader();
+      reader.onload = () => resolve(reader.result);
+      reader.onerror = () => reject(new Error('تعذرت قراءة الملف.'));
+      reader.readAsDataURL(file);
+    });
+  }
+  function baseHashUrl(hashPath) {
+    return window.location.href.split('#')[0] + '#' + hashPath;
+  }
+
+  // Hash Router
+  const appEl = document.getElementById('app');
+  let activeKeyHandler = null;
+  let activeTimer = null;
+
+  function cleanup() {
+    if (activeKeyHandler) {
+      window.removeEventListener('keydown', activeKeyHandler);
+      activeKeyHandler = null;
+    }
+    if (activeTimer) {
+      clearInterval(activeTimer);
+      activeTimer = null;
+    }
+  }
+
+  function navigate(path) {
+    cleanup();
+    const target = path.startsWith('/') ? path : '/' + path;
+    if (window.location.hash !== '#' + target) {
+      window.location.hash = '#' + target;
+    } else {
+      route();
+    }
+    window.scrollTo({ top: 0, behavior: 'auto' });
+  }
+
+  function parseHash() {
+    const raw = (window.location.hash || '#/').slice(1) || '/';
+    const [pathPart, queryPart] = raw.split('?');
+    return {
+      path: pathPart || '/',
+      params: new URLSearchParams(queryPart || ''),
+    };
+  }
+
+  function bindNavLinks(container) {
+    container.querySelectorAll('[data-nav]').forEach((el) => {
+      el.addEventListener('click', (e) => {
+        e.preventDefault();
+        navigate(el.getAttribute('data-nav'));
+      });
+    });
+  }
+
+  // ========== 1. LANDING VIEW ==========
+  function renderLanding() {
+    const cfg = getSiteConfig();
+    applyTheme(cfg);
+    document.title = cfg.siteName + ' — منصة الإهداءات التفاعلية';
+    const gifts = getGifts();
+    const visibleCats = (cfg.categories || []).filter((c) => c.visible !== false);
+    const visibleFeats = (cfg.features || []).filter((f) => f.visible !== false);
+
+    const sectionHtml = {
+      hero: () => `
+        <section class="hero">
+          <div class="hero-card">
+            ${cfg.heroBadge ? `<span class="badge">${esc(cfg.heroBadge)}</span>` : ''}
+            <h1>${esc(cfg.heroTitle)}</h1>
+            ${cfg.heroSubtitle ? `<p>${esc(cfg.heroSubtitle)}</p>` : ''}
+            <div class="hero-cta">
+              <a href="#/create" class="btn btn-primary btn-lg" data-nav="/create">${esc(cfg.heroCtaText)}</a>
+              <a href="#/rooms" class="btn btn-secondary btn-lg" data-nav="/rooms">${getUiIcon(cfg, 'rooms', '🚪', 20)} تصفح الغرف</a>
+            </div>
+            <div class="hero-meta">
+              <span>✓ البدء خلال ثوانٍ</span>
+              <span>✓ يعمل مباشرة دون خادم</span>
+              <span>✓ عرض تقديمي + غرف Padlet</span>
+            </div>
+          </div>
+        </section>
+      `,
+      categories: () => visibleCats.length ? `
+        <section>
+          <div class="section-title">
+            <h2>غرف المناسبات والفئات</h2>
+            <p>اضغط على أي فئة لاستعراض غرفها أو إنشاء غرفة جديدة</p>
+          </div>
+          <div class="category-grid">
+            ${visibleCats.map((cat) => `
+              <a href="#/rooms?occasion=${encodeURIComponent(cat.occasion)}" class="category-card" data-nav="/rooms?occasion=${encodeURIComponent(cat.occasion)}">
+                <div class="category-emoji">${renderIcon(cat.emoji || '🎁', cat.iconUrl, 34)}</div>
+                <strong>${esc(cat.title)}</strong>
+                ${cat.subtitle ? `<span>${esc(cat.subtitle)}</span>` : ''}
+              </a>
+            `).join('')}
+          </div>
+        </section>
+      ` : '',
+      features: () => visibleFeats.length ? `
+        <section>
+          <div class="section-title">
+            <h2>مزايا المنصة</h2>
+            <p>مصممة بأولوية للهاتف واتجاه الكتابة العربي</p>
+          </div>
+          <div class="grid-3">
+            ${visibleFeats.map((f) => `
+              <article class="card feature-card">
+                <div class="feature-icon">${renderIcon(f.emoji || '✦', f.iconUrl, 28)}</div>
+                <h3>${esc(f.title)}</h3>
+                <p>${esc(f.description)}</p>
+              </article>
+            `).join('')}
+          </div>
+        </section>
+      ` : '',
+      saved: () => gifts.length ? `
+        <section style="margin-bottom:42px;">
+          <div class="card">
+            <h3 style="margin-top:0;">غرفك وإهداءاتك المحفوظة (${gifts.length})</h3>
+            ${gifts.map((g) => `
+              <div class="link-box">
+                <div>
+                  <strong>${esc(g.title || g.recipientName)}</strong>
+                  <div style="font-size:0.84rem;color:var(--text-muted);">${esc(g.occasion)} • ${(g.memories || []).filter((m) => m.visibility !== 'deleted').length} بطاقات</div>
+                </div>
+                <div style="display:flex;gap:6px;flex-wrap:wrap;">
+                  <a class="btn btn-secondary btn-sm" href="#/gift/${esc(g.slug)}" data-nav="/gift/${esc(g.slug)}">فتح الغرفة</a>
+                  <a class="btn btn-primary btn-sm" href="#/manage/${esc(g.adminToken)}" data-nav="/manage/${esc(g.adminToken)}">إدارة</a>
+                </div>
+              </div>
+            `).join('')}
+          </div>
+        </section>
+      ` : '',
+    };
+
+    appEl.innerHTML = `
+      <div class="wall-bg-${esc(cfg.defaultWallpaper || 'dots')}" style="min-height:100vh;">
+        <header class="topbar">
+          <div class="container topbar-inner">
+            <a href="#/" class="brand" data-nav="/">
+              ${brandMark(cfg, 38)}
+              <span>${esc(cfg.siteName)}</span>
+            </a>
+            <div class="topbar-actions">
+              <a href="#/rooms" class="btn btn-secondary btn-sm" data-nav="/rooms">${getUiIcon(cfg, 'rooms', '🚪', 18)} الغرف</a>
+              <a href="#/create" class="btn btn-primary btn-sm" data-nav="/create">أنشئ إهداءً</a>
+            </div>
+          </div>
+        </header>
+        <main class="container">
+          ${(cfg.sections || []).filter((s) => s.visible !== false && sectionHtml[s.id]).map((s) => sectionHtml[s.id]()).join('')}
+        </main>
+        <footer class="footer container"><div>${esc(cfg.footerText)}</div></footer>
+      </div>
+    `;
+    bindNavLinks(appEl);
+  }
+
+  // ========== 2. ROOMS VIEW ==========
+  function renderRooms(initialOccasion) {
+    const cfg = getSiteConfig();
+    applyTheme(cfg);
+    document.title = cfg.siteName + ' — الغرف والمناسبات';
+    const state = { occasion: initialOccasion || '', query: '' };
+
+    function render() {
+      const cats = (cfg.categories || []).filter((c) => c.visible !== false);
+      const rooms = getGifts()
+        .filter((g) => g.status === 'published')
+        .filter((g) => !state.occasion || g.occasion === state.occasion)
+        .filter((g) => {
+          const q = state.query.trim().toLowerCase();
+          if (!q) return true;
+          const senders = (g.memories || []).filter((m) => m.visibility === 'visible' && m.showSender && m.senderName).map((m) => m.senderName);
+          return [g.title, g.recipientName, g.occasion, ...senders].join(' ').toLowerCase().includes(q);
+        });
+
+      appEl.innerHTML = `
+        <div class="wall-bg-${esc(cfg.defaultWallpaper || 'dots')}" style="min-height:100vh;">
+          <header class="topbar">
+            <div class="container topbar-inner">
+              <a href="#/" class="brand" data-nav="/">${brandMark(cfg, 38)}<span>${esc(cfg.siteName)}</span></a>
+              <div class="topbar-actions">
+                <a href="#/" class="btn btn-secondary btn-sm" data-nav="/">الرئيسية</a>
+                <a href="#/create" class="btn btn-primary btn-sm" data-nav="/create">+ إنشاء غرفة إهداء</a>
+              </div>
+            </div>
+          </header>
+          <main class="container" style="padding:26px 18px 60px;">
+            <div style="display:flex;justify-content:space-between;align-items:flex-end;gap:14px;flex-wrap:wrap;margin-bottom:18px;">
+              <div>
+                <span class="badge">غرف المناسبات</span>
+                <h1 style="margin:8px 0 4px;">جميع الغرف والرسائل في مكان واحد</h1>
+                <p style="margin:0;color:var(--text-muted);">شاهد من أرسل الرسائل وافتح أي غرفة مباشرة.</p>
+              </div>
+              <div style="min-width:240px;flex:0 1 320px;">
+                <input id="rooms-search" class="input" type="search" value="${esc(state.query)}" placeholder="ابحث باسم الغرفة أو المرسل..." />
+              </div>
+            </div>
+
+            <nav class="tabs">
+              <button type="button" class="tab-btn ${!state.occasion ? 'active' : ''}" data-occ="">الكل</button>
+              ${cats.map((cat) => `
+                <button type="button" class="tab-btn ${state.occasion === cat.occasion ? 'active' : ''}" data-occ="${esc(cat.occasion)}">${esc(cat.emoji)} ${esc(cat.title)}</button>
+              `).join('')}
+            </nav>
+
+            ${!rooms.length ? `
+              <div class="card" style="text-align:center;padding:44px 20px;">
+                <div style="font-size:2.6rem;margin-bottom:8px;">🚪</div>
+                <h3 style="margin:0 0 6px;">لا توجد غرف مطابقة حاليًا</h3>
+                <p style="margin:0 0 18px;color:var(--text-muted);">أنشئ أول غرفة مناسبة وابدأ إضافة الرسائل والصور!</p>
+                <a href="#/create" class="btn btn-primary" data-nav="/create${state.occasion ? '?occasion=' + encodeURIComponent(state.occasion) : ''}">+ إنشاء غرفة جديدة</a>
+              </div>
+            ` : `
+              <div class="rooms-grid">
+                ${rooms.map((g) => {
+                  const vis = (g.memories || []).filter((m) => m.visibility === 'visible');
+                  const senders = Array.from(new Set(vis.filter((m) => m.showSender && m.senderName).map((m) => m.senderName)));
+                  const anonCount = vis.filter((m) => !(m.showSender && m.senderName)).length;
+                  const wallClass = 'wall-bg-' + (g.theme?.wallpaper || 'dots');
+                  const wallStyle = g.theme?.wallpaper === 'custom' && g.theme?.wallpaperUrl ? `background-image:url('${esc(g.theme.wallpaperUrl)}');` : '';
+                  const preview = vis.slice(-2).reverse();
+                  return `
+                    <article class="room-card">
+                      <div class="room-cover ${wallClass}" style="${wallStyle}">
+                        <span class="badge" style="background:rgba(255,255,255,0.92);color:#2a211d;">${esc(g.occasion)}</span>
+                        <span class="badge" style="background:rgba(255,255,255,0.92);color:#2a211d;">${vis.length} رسائل</span>
+                      </div>
+                      <div class="room-body">
+                        <div>
+                          <h3 class="room-title">${esc(g.title)}</h3>
+                          <div style="font-size:0.84rem;color:var(--text-muted);">إلى: <strong>${esc(g.recipientName)}</strong></div>
+                        </div>
+                        <div class="room-senders">
+                          ${senders.slice(0, 5).map((n) => `<span class="sender-pill"><span class="sender-dot" style="background:${esc(g.theme?.accentColor || 'var(--accent)')}">${esc(getInitial(n))}</span>${esc(n)}</span>`).join('')}
+                          ${anonCount ? `<span class="badge badge-neutral">+${anonCount} مجهول</span>` : ''}
+                          ${!senders.length && !anonCount ? `<span style="font-size:0.82rem;color:var(--text-muted);">لا توجد رسائل بعد</span>` : ''}
+                        </div>
+                        ${preview.length ? `
+                          <div class="room-msg-list">
+                            ${preview.map((m) => `<div class="room-msg-snippet"><strong>${esc(m.showSender && m.senderName ? m.senderName : 'مشارك مجهول')}:</strong> ${esc(m.title || m.text || 'وسائط')}</div>`).join('')}
+                          </div>
+                        ` : ''}
+                        <div class="room-actions">
+                          <a href="#/gift/${esc(g.slug)}" class="btn btn-primary btn-sm" style="flex:1;" data-nav="/gift/${esc(g.slug)}">فتح الغرفة</a>
+                          <a href="#/gift/${esc(g.slug)}?present=1" class="btn btn-secondary btn-sm" data-nav="/gift/${esc(g.slug)}?present=1">▶ عرض</a>
+                        </div>
+                      </div>
+                    </article>
+                  `;
+                }).join('')}
+              </div>
+            `}
+          </main>
+        </div>
+      `;
+      bindNavLinks(appEl);
+      appEl.querySelectorAll('[data-occ]').forEach((b) => {
+        b.addEventListener('click', () => { state.occasion = b.getAttribute('data-occ'); render(); });
+      });
+      appEl.querySelector('#rooms-search')?.addEventListener('input', (e) => {
+        state.query = e.target.value;
+        const pos = e.target.selectionStart;
+        render();
+        const next = document.getElementById('rooms-search');
+        if (next) { next.focus(); next.setSelectionRange(pos, pos); }
+      });
+    }
+    render();
+  }
+
+  // ========== 3. CREATOR / MANAGER VIEW ==========
+  function createEmptyGift(initialOccasion) {
+    const occasion = initialOccasion || 'عيد ميلاد';
+    const preset = OCCASION_PRESETS[occasion] || OCCASION_PRESETS['عيد ميلاد'];
+    return {
+      id: 'gift_' + makeToken(6),
+      slug: 'g-' + makeToken(5),
+      adminToken: makeToken(14),
+      contribToken: makeToken(10),
+      status: 'published',
+      recipientName: '',
+      occasion,
+      title: '',
+      introMessage: '',
+      closingMessage: '',
+      theme: {
+        template: preset.template,
+        accentColor: preset.accentColor,
+        fontFamily: 'Cairo',
+        layout: 'wall',
+        wallpaper: preset.wallpaper,
+        wallpaperUrl: '',
+      },
+      privacy: {
+        allowAnonymousContributions: true,
+        defaultShowSender: true,
+        contributorEnabled: true,
+        allowWallQuickPost: true,
+      },
+      music: { enabled: false, url: '', title: '' },
+      sectionsOrder: ['branches', 'memories', 'secret', 'closing'],
+      branches: {
+        enabled: true,
+        prompt: 'من أين تحب أن تبدأ رحلة الإهداء؟',
+        options: [
+          { id: 'branch_1', label: 'اكتشف المفاجأة الآن', subtitle: 'رسالة دافئة قبل استعراض الذكريات', contentTitle: 'أجمل مفاجأة!', contentText: 'هذا الإهداء جُمع بحب في مكان واحد.', mediaType: '', mediaUrl: '' },
+          { id: 'branch_2', label: 'استرجع ذكرى أولًا', subtitle: 'نبدأ بالذكريات خطوة بخطوة', contentTitle: 'رحلة بين الذكريات', contentText: 'كل صورة وكلمة هنا تحكي لحظة خاصة لا نريد أن ننساها.', mediaType: '', mediaUrl: '' },
+        ],
+      },
+      secretMessage: { enabled: false, question: '', hint: '', answer: '', message: '', allowSkip: true },
+      memories: [],
+      createdAt: new Date().toISOString(),
+      updatedAt: new Date().toISOString(),
+    };
+  }
+
+  function renderCreator(adminToken, initialOccasion) {
+    const cfg = getSiteConfig();
+    document.title = cfg.siteName + ' — إدارة الإهداء';
+    const gifts = getGifts();
+    const existing = adminToken ? gifts.find((g) => g.adminToken === adminToken) : null;
+    if (adminToken && !existing) {
+      appEl.innerHTML = `<main class="container container-narrow" style="padding:60px 18px;text-align:center;"><div class="card"><h2>رابط الإدارة غير موجود</h2><a href="#/create" class="btn btn-primary" data-nav="/create">إنشاء إهداء جديد</a></div></main>`;
+      bindNavLinks(appEl);
+      return;
+    }
+
+    const state = {
+      gift: existing ? JSON.parse(JSON.stringify(existing)) : createEmptyGift(initialOccasion),
+      activeTab: 'basic',
+      isSaved: Boolean(existing),
+    };
+
+    function save() {
+      const g = state.gift;
+      if (!g.recipientName.trim()) {
+        showToast('يرجى كتابة اسم المستلم أولًا.', 'error');
+        state.activeTab = 'basic';
+        render();
+        return;
+      }
+      if (!g.title.trim()) g.title = 'إهداء خاص إلى ' + g.recipientName;
+      g.updatedAt = new Date().toISOString();
+      const all = getGifts();
+      const idx = all.findIndex((x) => x.adminToken === g.adminToken);
+      if (idx >= 0) all[idx] = g;
+      else all.unshift(g);
+      if (saveGifts(all)) {
+        state.isSaved = true;
+        showToast('تم الحفظ بنجاح!', 'success');
+        if (!adminToken) navigate('/manage/' + g.adminToken);
+        else render();
+      }
+    }
+
+    function renderTab() {
+      const g = state.gift;
+      if (state.activeTab === 'basic') {
+        return `
+          <div class="card">
+            <h3 style="margin-top:0;">المعلومات الأساسية</h3>
+            <div class="grid-2">
+              <div class="field"><label>اسم المستلم *</label><input class="input" value="${esc(g.recipientName)}" data-bind="recipientName" placeholder="مثال: خالد" /></div>
+              <div class="field"><label>المناسبة</label>
+                <select class="select" data-bind="occasion">
+                  ${['عيد ميلاد', 'ذكرى سنوية', 'حدث معين', 'احتفال بمناسبة', 'تخرج', 'شكر وتقدير'].map((o) => `<option value="${o}" ${g.occasion === o ? 'selected' : ''}>${o}</option>`).join('')}
+                </select>
+              </div>
+            </div>
+            <div class="field"><label>عنوان الإهداء</label><input class="input" value="${esc(g.title)}" data-bind="title" placeholder="مثال: أجمل لحظاتنا معًا" /></div>
+            <div class="field"><label>رسالة البداية</label><textarea class="textarea" data-bind="introMessage">${esc(g.introMessage)}</textarea></div>
+            <div class="field"><label>رسالة الخاتمة</label><textarea class="textarea" data-bind="closingMessage">${esc(g.closingMessage)}</textarea></div>
+          </div>
+          <div class="card" style="margin-top:16px;">
+            <h3 style="margin-top:0;">التصميم والخلفية وطريقة العرض</h3>
+            <div class="field"><label>المظهر</label>
+              <div class="choice-grid">
+                ${[{ id: 'warm', name: 'دافئ' }, { id: 'starlight', name: 'ليلة نجوم' }, { id: 'rose', name: 'وردي' }].map((t) => `<button type="button" class="choice-card ${g.theme.template === t.id ? 'selected' : ''}" data-tpl="${t.id}"><strong>${t.name}</strong></button>`).join('')}
+              </div>
+            </div>
+            <div class="field"><label>اللون المميز</label>
+              <div class="swatch-row">
+                ${COLOR_SWATCHES.map((c) => `<button type="button" class="swatch ${g.theme.accentColor === c ? 'selected' : ''}" style="background:${c}" data-acc="${c}"></button>`).join('')}
+              </div>
+            </div>
+            <div class="field"><label>طريقة عرض الإهداء</label>
+              <div class="choice-grid">
+                ${[{ id: 'wall', name: 'حائط ذكريات' }, { id: 'presentation', name: 'عرض تقديمي (شرائح)' }, { id: 'timeline', name: 'خط زمني' }, { id: 'gallery', name: 'معرض صور' }, { id: 'cards', name: 'بطاقات' }].map((l) => `<button type="button" class="choice-card ${g.theme.layout === l.id ? 'selected' : ''}" data-lay="${l.id}"><strong>${l.name}</strong></button>`).join('')}
+              </div>
+            </div>
+            <div class="field"><label>خلفية الحائط (يتحكم بها منشئ الاحتفال فقط)</label>
+              <div class="wallpaper-grid">
+                ${WALLPAPERS.map((w) => `<button type="button" class="wallpaper-option ${g.theme.wallpaper === w.id ? 'selected' : ''}" data-wp="${w.id}"><span class="wallpaper-thumb wall-bg-${w.id}"></span><span class="wallpaper-label">${w.label}</span></button>`).join('')}
+                <button type="button" class="wallpaper-option ${g.theme.wallpaper === 'custom' ? 'selected' : ''}" data-wp="custom">
+                  <span class="wallpaper-thumb" style="display:grid;place-items:center;background:${g.theme.wallpaperUrl ? `url('${esc(g.theme.wallpaperUrl)}') center/cover` : 'var(--bg-soft)'};font-size:1.2rem;">${g.theme.wallpaperUrl ? '' : '🖼️'}</span>
+                  <span class="wallpaper-label">صورة خاصة</span>
+                </button>
+              </div>
+              ${g.theme.wallpaper === 'custom' ? `
+                <div class="upload-zone" style="margin-top:10px;">
+                  <input type="file" accept="image/*" id="wp-upload" />
+                  <input class="input" style="margin-top:8px;" dir="ltr" placeholder="أو رابط صورة https://..." value="${esc(g.theme.wallpaperUrl || '')}" id="wp-url" />
+                  ${g.theme.wallpaperUrl ? `<button type="button" class="btn btn-ghost btn-sm" id="wp-clear" style="margin-top:6px;">إزالة الصورة</button>` : ''}
+                </div>
+              ` : ''}
+            </div>
+          </div>
+        `;
+      }
+      if (state.activeTab === 'memories') {
+        return `
+          <div class="card">
+            <div style="display:flex;justify-content:space-between;align-items:center;flex-wrap:wrap;gap:8px;margin-bottom:14px;">
+              <h3 style="margin:0;">الذكريات والرسائل (${g.memories.length})</h3>
+              <div style="display:flex;gap:6px;flex-wrap:wrap;">
+                <button type="button" class="btn btn-primary btn-sm" data-add-mem="photo">+ صورة</button>
+                <button type="button" class="btn btn-secondary btn-sm" data-add-mem="text">+ رسالة</button>
+                <button type="button" class="btn btn-secondary btn-sm" data-add-mem="video">+ فيديو</button>
+              </div>
+            </div>
+            ${!g.memories.length ? `<div class="alert alert-info">لا توجد ذكريات بعد. أضف صورة أو رسالة أو فيديو!</div>` : g.memories.map((m, i) => `
+              <div class="memory-row ${m.visibility === 'hidden' ? 'hidden-item' : ''}">
+                <div class="memory-row-head">
+                  <span class="badge">${m.type === 'photo' ? 'صورة' : m.type === 'video' ? 'فيديو' : 'رسالة'}</span>
+                  <div style="display:flex;gap:6px;">
+                    <button type="button" class="btn btn-secondary btn-sm" data-vis-mem="${i}">${m.visibility === 'hidden' ? 'إظهار' : 'إخفاء'}</button>
+                    <button type="button" class="btn btn-danger btn-sm" data-del-mem="${i}">حذف</button>
+                  </div>
+                </div>
+                <div class="grid-2">
+                  <div class="field"><label>العنوان</label><input class="input" value="${esc(m.title)}" data-mf="${i}:title" /></div>
+                  <div class="field"><label>التاريخ</label><input class="input" type="date" value="${esc(m.date)}" data-mf="${i}:date" /></div>
+                </div>
+                <div class="field"><label>النص</label><textarea class="textarea" data-mf="${i}:text">${esc(m.text)}</textarea></div>
+                ${(m.type === 'photo' || m.type === 'video') ? `
+                  <div class="field">
+                    <label>${m.type === 'photo' ? 'رفع صورة أو رابط' : 'رفع فيديو أو رابط'}</label>
+                    <input type="file" accept="${m.type === 'photo' ? 'image/*' : 'video/*'}" data-mu="${i}" />
+                    <input class="input" style="margin-top:8px;" dir="ltr" placeholder="https://..." value="${esc(m.mediaUrl || '')}" data-mf="${i}:mediaUrl" />
+                  </div>
+                ` : ''}
+                <div class="grid-2" style="align-items:end;">
+                  <div class="field" style="margin-bottom:0;"><label>اسم المرسل</label><input class="input" value="${esc(m.senderName || '')}" data-mf="${i}:senderName" /></div>
+                  <div class="switch-row" style="margin-bottom:0;"><label>إظهار الاسم</label><input type="checkbox" ${m.showSender ? 'checked' : ''} data-mc="${i}:showSender" /></div>
+                </div>
+              </div>
+            `).join('')}
+          </div>
+        `;
+      }
+      if (state.activeTab === 'presentation') {
+        return `
+          <div class="card">
+            <h3 style="margin-top:0;">خيارات العرض التقديمي (الشرائح)</h3>
+            <div class="switch-row">
+              <label for="f-pdef">فتح الإهداء مباشرة كعرض تقديمي (شرائح)</label>
+              <input id="f-pdef" type="checkbox" ${g.theme.layout === 'presentation' ? 'checked' : ''} />
+            </div>
+            <div class="alert alert-info">عدد الشرائح الحالي: <strong>${g.memories.length + 2} شريحة</strong> (البداية + الذكريات + الخاتمة).</div>
+            <div style="display:flex;gap:8px;flex-wrap:wrap;">
+              <button type="button" class="btn btn-primary btn-sm" id="goto-mem">+ إضافة شرائح</button>
+              ${state.isSaved ? `<a href="#/gift/${esc(g.slug)}?present=1" class="btn btn-secondary btn-sm" data-nav="/gift/${esc(g.slug)}?present=1">▶ معاينة العرض التقديمي</a>` : ''}
+            </div>
+          </div>
+        `;
+      }
+      if (state.activeTab === 'music') {
+        return `
+          <div class="card">
+            <h3 style="margin-top:0;">موسيقى الخلفية</h3>
+            <div class="switch-row"><label>تفعيل موسيقى الخلفية</label><input type="checkbox" ${g.music.enabled ? 'checked' : ''} id="m-en" /></div>
+            <div class="field"><label>العنوان</label><input class="input" id="m-title" value="${esc(g.music.title || '')}" /></div>
+            <div class="field"><label>رابط صوت مباشر (MP3 / WAV / OGG)</label><input class="input" dir="ltr" id="m-url" value="${esc(g.music.url || '')}" placeholder="https://..." /></div>
+          </div>
+        `;
+      }
+      if (state.activeTab === 'branches') {
+        return `
+          <div class="card">
+            <h3 style="margin-top:0;">المسارات التفاعلية</h3>
+            <div class="switch-row"><label>تفعيل المسارات</label><input type="checkbox" ${g.branches.enabled ? 'checked' : ''} id="b-en" /></div>
+            <div class="field"><label>سؤال الاختيار</label><input class="input" id="b-prompt" value="${esc(g.branches.prompt)}" /></div>
+            ${g.branches.options.map((o, idx) => `
+              <div class="card-soft" style="margin-bottom:12px;">
+                <h4 style="margin:0 0 8px;">المسار ${idx + 1}</h4>
+                <div class="grid-2">
+                  <div class="field"><label>نص الزر</label><input class="input" value="${esc(o.label)}" data-bo="${idx}:label" /></div>
+                  <div class="field"><label>وصف قصير</label><input class="input" value="${esc(o.subtitle)}" data-bo="${idx}:subtitle" /></div>
+                </div>
+                <div class="field"><label>العنوان بعد الاختيار</label><input class="input" value="${esc(o.contentTitle)}" data-bo="${idx}:contentTitle" /></div>
+                <div class="field"><label>النص</label><textarea class="textarea" data-bo="${idx}:contentText">${esc(o.contentText)}</textarea></div>
+                <div class="field" style="margin-bottom:0;">
+                  <label>صورة أو فيديو لهذا المسار (اختياري)</label>
+                  <div class="choice-grid" style="margin-bottom:8px;">
+                    <button type="button" class="choice-card ${!o.mediaType ? 'selected' : ''}" data-bmt="${idx}:">بدون</button>
+                    <button type="button" class="choice-card ${o.mediaType === 'photo' ? 'selected' : ''}" data-bmt="${idx}:photo">📷 صورة</button>
+                    <button type="button" class="choice-card ${o.mediaType === 'video' ? 'selected' : ''}" data-bmt="${idx}:video">🎬 فيديو</button>
+                  </div>
+                  ${o.mediaType ? `
+                    <input type="file" accept="${o.mediaType === 'photo' ? 'image/*' : 'video/*'}" data-bu="${idx}" />
+                    <input class="input" style="margin-top:8px;" dir="ltr" placeholder="https://..." value="${esc(o.mediaUrl || '')}" data-bo="${idx}:mediaUrl" />
+                  ` : ''}
+                </div>
+              </div>
+            `).join('')}
+          </div>
+        `;
+      }
+      if (state.activeTab === 'secret') {
+        const s = g.secretMessage;
+        return `
+          <div class="card">
+            <h3 style="margin-top:0;">الرسالة السرية بسؤال</h3>
+            <div class="switch-row"><label>تفعيل الرسالة السرية</label><input type="checkbox" ${s.enabled ? 'checked' : ''} id="sec-en" /></div>
+            <div class="field"><label>السؤال</label><input class="input" id="sec-q" value="${esc(s.question)}" /></div>
+            <div class="grid-2">
+              <div class="field"><label>الإجابة الصحيحة</label><input class="input" id="sec-a" value="${esc(s.answer || '')}" /></div>
+              <div class="field"><label>تلميح اختياري</label><input class="input" id="sec-h" value="${esc(s.hint)}" /></div>
+            </div>
+            <div class="field"><label>نص الرسالة السرية</label><textarea class="textarea" id="sec-m">${esc(s.message)}</textarea></div>
+          </div>
+        `;
+      }
+      // Share tab
+      if (!state.isSaved) {
+        return `<div class="card" style="text-align:center;"><h3>احفظ الإهداء للحصول على الروابط</h3><button type="button" class="btn btn-primary btn-lg" id="save-now-btn">نشر الإهداء الآن</button></div>`;
+      }
+      const rUrl = baseHashUrl('/gift/' + g.slug);
+      const cUrl = baseHashUrl('/contribute/' + g.contribToken);
+      const mUrl = baseHashUrl('/manage/' + g.adminToken);
+      return `
+        <div class="card">
+          <h3 style="margin-top:0;">روابط الإهداء</h3>
+          <div class="field"><label>رابط المستلم / الغرفة</label><div class="link-box"><span class="link-url">${esc(rUrl)}</span><button type="button" class="btn btn-secondary btn-sm" data-copy="${esc(rUrl)}">نسخ</button><a class="btn btn-primary btn-sm" href="#/gift/${esc(g.slug)}" data-nav="/gift/${esc(g.slug)}">فتح</a></div></div>
+          <div class="field"><label>رابط المساهمة</label><div class="link-box"><span class="link-url">${esc(cUrl)}</span><button type="button" class="btn btn-secondary btn-sm" data-copy="${esc(cUrl)}">نسخ</button><a class="btn btn-secondary btn-sm" href="#/contribute/${esc(g.contribToken)}" data-nav="/contribute/${esc(g.contribToken)}">فتح</a></div></div>
+          <div class="field"><label>رابط الإدارة الخاص</label><div class="link-box"><span class="link-url">${esc(mUrl)}</span><button type="button" class="btn btn-secondary btn-sm" data-copy="${esc(mUrl)}">نسخ</button></div></div>
+          <div style="display:flex;gap:8px;flex-wrap:wrap;margin-top:14px;">
+            <button type="button" class="btn btn-danger btn-sm" id="del-gift-btn">حذف الإهداء نهائيًا</button>
+          </div>
+        </div>
+      `;
+    }
+
+    function render() {
+      applyTheme(state.gift.theme);
+      const tabs = [
+        { id: 'basic', label: 'الأساسية والتصميم' },
+        { id: 'memories', label: `الذكريات (${state.gift.memories.length})` },
+        { id: 'presentation', label: '▶ العرض التقديمي' },
+        { id: 'music', label: 'الموسيقى' },
+        { id: 'branches', label: 'المسارات' },
+        { id: 'secret', label: 'الرسالة السرية' },
+        { id: 'share', label: state.isSaved ? 'المشاركة والإدارة' : 'النشر والروابط' },
+      ];
+      appEl.innerHTML = `
+        <header class="topbar">
+          <div class="container topbar-inner">
+            <a href="#/" class="brand" data-nav="/">${brandMark(cfg, 38)}<span>${esc(cfg.siteName)}</span></a>
+            <div class="topbar-actions">
+              <a href="#/rooms" class="btn btn-secondary btn-sm" data-nav="/rooms">${getUiIcon(cfg, 'rooms', '🚪', 18)} الغرف</a>
+              <button type="button" class="btn btn-primary btn-sm" id="save-top-btn">${state.isSaved ? 'حفظ التعديلات' : 'نشر الإهداء'}</button>
+            </div>
+          </div>
+        </header>
+        <main class="container container-narrow" style="padding:22px 18px 60px;">
+          <h2 style="margin:0 0 4px;">${state.isSaved ? `إدارة إهداء «${esc(state.gift.recipientName)}»` : 'إنشاء إهداء تفاعلي جديد'}</h2>
+          <p style="margin:0 0 14px;color:var(--text-muted);font-size:0.92rem;">تُحفظ البيانات محليًا داخل متصفحك (نسخة HTML مستقلة).</p>
+          <nav class="tabs">${tabs.map((t) => `<button type="button" class="tab-btn ${state.activeTab === t.id ? 'active' : ''}" data-tab="${t.id}">${t.label}</button>`).join('')}</nav>
+          ${renderTab()}
+        </main>
+      `;
+      bindNavLinks(appEl);
+      appEl.querySelector('#save-top-btn')?.addEventListener('click', save);
+      appEl.querySelector('#save-now-btn')?.addEventListener('click', save);
+      appEl.querySelectorAll('[data-tab]').forEach((b) => b.addEventListener('click', () => { state.activeTab = b.getAttribute('data-tab'); render(); }));
+      appEl.querySelectorAll('[data-copy]').forEach((b) => b.addEventListener('click', () => copyText(b.getAttribute('data-copy'))));
+      appEl.querySelectorAll('[data-bind]').forEach((el) => {
+        el.addEventListener('input', () => { state.gift[el.getAttribute('data-bind')] = el.value; });
+        el.addEventListener('change', () => { state.gift[el.getAttribute('data-bind')] = el.value; });
+      });
+      appEl.querySelectorAll('[data-tpl]').forEach((b) => b.addEventListener('click', () => { state.gift.theme.template = b.getAttribute('data-tpl'); render(); }));
+      appEl.querySelectorAll('[data-acc]').forEach((b) => b.addEventListener('click', () => { state.gift.theme.accentColor = b.getAttribute('data-acc'); render(); }));
+      appEl.querySelectorAll('[data-lay]').forEach((b) => b.addEventListener('click', () => { state.gift.theme.layout = b.getAttribute('data-lay'); render(); }));
+      appEl.querySelectorAll('[data-wp]').forEach((b) => b.addEventListener('click', () => { state.gift.theme.wallpaper = b.getAttribute('data-wp'); render(); }));
+      appEl.querySelector('#wp-url')?.addEventListener('input', (e) => { state.gift.theme.wallpaperUrl = e.target.value; });
+      appEl.querySelector('#wp-clear')?.addEventListener('click', () => { state.gift.theme.wallpaperUrl = ''; state.gift.theme.wallpaper = 'dots'; render(); });
+      appEl.querySelector('#wp-upload')?.addEventListener('change', async (e) => {
+        try {
+          state.gift.theme.wallpaperUrl = await readFileAsDataUrl(e.target.files[0]);
+          state.gift.theme.wallpaper = 'custom';
+          showToast('تم تحميل صورة الخلفية.', 'success');
+          render();
+        } catch (err) { showToast(err.message, 'error'); }
+      });
+
+      appEl.querySelectorAll('[data-add-mem]').forEach((b) => b.addEventListener('click', () => {
+        state.gift.memories.push({ id: 'mem_' + makeToken(5), type: b.getAttribute('data-add-mem'), title: '', text: '', date: '', mediaUrl: '', senderName: '', showSender: true, cardColor: 'butter', visibility: 'visible' });
+        render();
+      }));
+      appEl.querySelectorAll('[data-del-mem]').forEach((b) => b.addEventListener('click', () => { state.gift.memories.splice(Number(b.getAttribute('data-del-mem')), 1); render(); }));
+      appEl.querySelectorAll('[data-vis-mem]').forEach((b) => b.addEventListener('click', () => {
+        const m = state.gift.memories[Number(b.getAttribute('data-vis-mem'))];
+        m.visibility = m.visibility === 'hidden' ? 'visible' : 'hidden';
+        render();
+      }));
+      appEl.querySelectorAll('[data-mf]').forEach((el) => el.addEventListener('input', () => {
+        const [i, f] = el.getAttribute('data-mf').split(':');
+        state.gift.memories[Number(i)][f] = el.value;
+      }));
+      appEl.querySelectorAll('[data-mc]').forEach((el) => el.addEventListener('change', () => {
+        const [i, f] = el.getAttribute('data-mc').split(':');
+        state.gift.memories[Number(i)][f] = el.checked;
+      }));
+      appEl.querySelectorAll('[data-mu]').forEach((el) => el.addEventListener('change', async () => {
+        try {
+          state.gift.memories[Number(el.getAttribute('data-mu'))].mediaUrl = await readFileAsDataUrl(el.files[0]);
+          showToast('تم إرفاق الملف.', 'success');
+          render();
+        } catch (err) { showToast(err.message, 'error'); }
+      }));
+
+      appEl.querySelector('#f-pdef')?.addEventListener('change', (e) => { state.gift.theme.layout = e.target.checked ? 'presentation' : 'wall'; render(); });
+      appEl.querySelector('#goto-mem')?.addEventListener('click', () => { state.activeTab = 'memories'; render(); });
+      appEl.querySelector('#m-en')?.addEventListener('change', (e) => { state.gift.music.enabled = e.target.checked; });
+      appEl.querySelector('#m-title')?.addEventListener('input', (e) => { state.gift.music.title = e.target.value; });
+      appEl.querySelector('#m-url')?.addEventListener('input', (e) => { state.gift.music.url = e.target.value; });
+
+      appEl.querySelector('#b-en')?.addEventListener('change', (e) => { state.gift.branches.enabled = e.target.checked; });
+      appEl.querySelector('#b-prompt')?.addEventListener('input', (e) => { state.gift.branches.prompt = e.target.value; });
+      appEl.querySelectorAll('[data-bo]').forEach((el) => el.addEventListener('input', () => {
+        const [i, f] = el.getAttribute('data-bo').split(':');
+        state.gift.branches.options[Number(i)][f] = el.value;
+      }));
+      appEl.querySelectorAll('[data-bmt]').forEach((b) => b.addEventListener('click', () => {
+        const [i, t] = b.getAttribute('data-bmt').split(':');
+        state.gift.branches.options[Number(i)].mediaType = t;
+        if (!t) state.gift.branches.options[Number(i)].mediaUrl = '';
+        render();
+      }));
+      appEl.querySelectorAll('[data-bu]').forEach((el) => el.addEventListener('change', async () => {
+        try {
+          state.gift.branches.options[Number(el.getAttribute('data-bu'))].mediaUrl = await readFileAsDataUrl(el.files[0]);
+          showToast('تم رفع الوسيط للمسار.', 'success');
+          render();
+        } catch (err) { showToast(err.message, 'error'); }
+      }));
+
+      appEl.querySelector('#sec-en')?.addEventListener('change', (e) => { state.gift.secretMessage.enabled = e.target.checked; });
+      appEl.querySelector('#sec-q')?.addEventListener('input', (e) => { state.gift.secretMessage.question = e.target.value; });
+      appEl.querySelector('#sec-a')?.addEventListener('input', (e) => { state.gift.secretMessage.answer = e.target.value; });
+      appEl.querySelector('#sec-h')?.addEventListener('input', (e) => { state.gift.secretMessage.hint = e.target.value; });
+      appEl.querySelector('#sec-m')?.addEventListener('input', (e) => { state.gift.secretMessage.message = e.target.value; });
+
+      appEl.querySelector('#del-gift-btn')?.addEventListener('click', () => {
+        if (!confirm('هل أنت متأكد من حذف الإهداء نهائيًا؟')) return;
+        saveGifts(getGifts().filter((x) => x.adminToken !== state.gift.adminToken));
+        showToast('تم حذف الإهداء.', 'success');
+        navigate('/rooms');
+      });
+    }
+    render();
+  }
+
+  // ========== 4. RECIPIENT WALL + PRESENTATION ==========
+  function renderRecipient(slug, presentParam) {
+    const cfg = getSiteConfig();
+    const gift = getGifts().find((g) => g.slug === slug && g.status === 'published');
+    if (!gift) {
+      appEl.innerHTML = `<main class="container container-narrow" style="padding:60px 18px;text-align:center;"><div class="card"><h2>الغرفة غير متاحة</h2><a href="#/rooms" class="btn btn-primary" data-nav="/rooms">تصفح الغرف</a></div></main>`;
+      bindNavLinks(appEl);
+      return;
+    }
+    applyTheme(gift.theme);
+    document.title = (gift.title || gift.recipientName) + ' — ' + cfg.siteName;
+    const isPresDefault = gift.theme?.layout === 'presentation' || presentParam === '1';
+    const state = {
+      started: false,
+      viewMode: gift.theme?.layout === 'presentation' ? 'wall' : (gift.theme?.layout || 'wall'),
+      branchId: null,
+      secretInput: '',
+      secretUnlocked: false,
+      secretFeedback: '',
+      showHint: false,
+      presentOpen: false,
+      presentIndex: 0,
+      autoPlay: false,
+      compOpen: false,
+      comp: { type: 'photo', title: '', text: '', mediaUrl: '', senderName: '', showSender: true, cardColor: 'butter' },
+    };
+
+    function getMemories() {
+      return (gift.memories || []).filter((m) => m.visibility === 'visible');
+    }
+    function getSlides() {
+      return [
+        { kind: 'cover', title: gift.title, text: gift.introMessage || 'إهداء خاص إلى ' + gift.recipientName, cardColor: 'white' },
+        ...getMemories().map((m) => ({ kind: 'memory', ...m })),
+        { kind: 'closing', title: 'إلى ' + gift.recipientName, text: gift.closingMessage || 'كل عام وأنت بخير!', cardColor: 'butter' },
+      ];
+    }
+    function stopAuto() {
+      if (activeTimer) { clearInterval(activeTimer); activeTimer = null; }
+      state.autoPlay = false;
+    }
+    function startAuto() {
+      stopAuto();
+      state.autoPlay = true;
+      activeTimer = setInterval(() => {
+        const total = getSlides().length;
+        state.presentIndex = state.presentIndex < total - 1 ? state.presentIndex + 1 : 0;
+        render();
+      }, 6000);
+    }
+
+    activeKeyHandler = (e) => {
+      if (!state.presentOpen) return;
+      if (e.key === 'Escape') { stopAuto(); state.presentOpen = false; render(); }
+      else if (e.key === 'ArrowLeft') { state.presentIndex = Math.min(getSlides().length - 1, state.presentIndex + 1); render(); }
+      else if (e.key === 'ArrowRight') { state.presentIndex = Math.max(0, state.presentIndex - 1); render(); }
+      else if (e.key === ' ') { e.preventDefault(); state.autoPlay ? stopAuto() : startAuto(); render(); }
+    };
+    window.addEventListener('keydown', activeKeyHandler);
+
+    function renderMemCard(m) {
+      const hasSender = Boolean(m.showSender && m.senderName);
+      return `
+        <article class="memory-card note-color-${esc(m.cardColor || 'white')}">
+          <div class="note-header">
+            <span class="note-author">
+              <span class="note-avatar">${esc(hasSender ? getInitial(m.senderName) : '✦')}</span>
+              <span>${esc(hasSender ? m.senderName : 'مشاركة محبة')}</span>
+            </span>
+            ${m.date ? `<span class="badge badge-neutral" style="font-size:0.74rem;">${esc(formatDateAr(m.date))}</span>` : ''}
+          </div>
+          ${m.mediaUrl && m.type === 'photo' ? `<div style="padding:4px 12px 0;"><img class="memory-media" src="${esc(m.mediaUrl)}" alt="${esc(m.title || '')}" style="border-radius:12px;" /></div>` : ''}
+          ${m.mediaUrl && m.type === 'video' ? `<div style="padding:4px 12px 0;"><video class="memory-media" controls src="${esc(m.mediaUrl)}" style="border-radius:12px;background:#000;"></video></div>` : ''}
+          <div class="memory-body" style="padding:14px 16px 16px;">
+            ${m.title ? `<h3 class="memory-title">${esc(m.title)}</h3>` : ''}
+            ${m.text ? `<p class="memory-text" style="margin-bottom:0;">${esc(m.text)}</p>` : ''}
+          </div>
+        </article>
+      `;
+    }
+
+    function render() {
+      const wallClass = 'wall-bg-' + (gift.theme?.wallpaper || 'dots');
+      const wallStyle = gift.theme?.wallpaper === 'custom' && gift.theme?.wallpaperUrl ? `background-image:url('${esc(gift.theme.wallpaperUrl)}');` : '';
+      const mems = getMemories();
+
+      if (!state.started) {
+        appEl.innerHTML = `
+          <main class="gift-intro padlet-board ${wallClass}" style="${wallStyle}padding-bottom:28px;">
+            <div class="gift-intro-card">
+              <div class="gift-intro-icon">${getUiIcon(cfg, 'gift', '🎁', 56)}</div>
+              <span class="badge">${esc(gift.occasion)}</span>
+              <h1 style="margin:14px 0 10px;">${esc(gift.title)}</h1>
+              ${gift.introMessage ? `<p style="color:var(--text-muted);">${esc(gift.introMessage)}</p>` : ''}
+              <button type="button" class="btn btn-primary btn-lg btn-block" id="start-btn">${isPresDefault ? '▶ ابدأ العرض التقديمي' : 'افتح حائط الذكريات'}</button>
+            </div>
+          </main>
+        `;
+        appEl.querySelector('#start-btn')?.addEventListener('click', () => {
+          state.started = true;
+          if (isPresDefault) { state.presentOpen = true; state.presentIndex = 0; }
+          render();
+        });
+        return;
+      }
+
+      const activeBranch = (gift.branches?.options || []).find((b) => b.id === state.branchId);
+      const slides = getSlides();
+      const sIdx = Math.min(state.presentIndex, slides.length - 1);
+      const sl = slides[sIdx];
+
+      appEl.innerHTML = `
+        <div class="padlet-board ${wallClass}" style="${wallStyle}">
+          <header class="padlet-topbar">
+            <div class="padlet-topbar-card">
+              <div class="padlet-board-title">${brandMark(cfg, 36)}<div><h1>${esc(gift.title)}</h1><div class="padlet-board-sub">${esc(gift.occasion)} • ${mems.length} بطاقات</div></div></div>
+              <div style="display:flex;align-items:center;gap:8px;flex-wrap:wrap;">
+                <div class="padlet-view-switch">
+                  <button type="button" class="padlet-view-btn ${state.viewMode === 'wall' ? 'active' : ''}" data-vm="wall">حائط</button>
+                  <button type="button" class="padlet-view-btn ${state.viewMode === 'timeline' ? 'active' : ''}" data-vm="timeline">خط زمني</button>
+                  <button type="button" class="padlet-view-btn ${state.viewMode === 'gallery' ? 'active' : ''}" data-vm="gallery">معرض</button>
+                </div>
+                <button type="button" class="btn btn-primary btn-sm" id="open-pres">▶ عرض تقديمي</button>
+                <a href="#/rooms" class="btn btn-secondary btn-sm" data-nav="/rooms">الغرف</a>
+              </div>
+            </div>
+          </header>
+
+          <main class="padlet-container">
+            ${gift.branches?.enabled ? `
+              <section class="gift-section"><div class="card">
+                <h2 style="margin:0 0 12px;font-size:1.25rem;">${esc(gift.branches.prompt)}</h2>
+                <div class="grid-2">${gift.branches.options.map((o) => `<button type="button" class="branch-card ${state.branchId === o.id ? 'active' : ''}" data-br="${esc(o.id)}"><strong>${esc(o.label)}</strong><div style="font-size:0.86rem;color:var(--text-muted);">${esc(o.subtitle)}</div></button>`).join('')}</div>
+                ${activeBranch ? `<div class="secret-revealed" style="text-align:right;margin-top:14px;">
+                  ${activeBranch.mediaUrl && activeBranch.mediaType === 'video' ? `<video controls src="${esc(activeBranch.mediaUrl)}" style="width:100%;max-height:360px;border-radius:14px;margin-bottom:10px;background:#000;"></video>` : activeBranch.mediaUrl ? `<img src="${esc(activeBranch.mediaUrl)}" style="width:100%;max-height:360px;object-fit:cover;border-radius:14px;margin-bottom:10px;" />` : ''}
+                  <h3>${esc(activeBranch.contentTitle)}</h3><p>${esc(activeBranch.contentText)}</p>
+                </div>` : ''}
+              </div></section>
+            ` : ''}
+
+            <section class="gift-section">
+              <div class="${state.viewMode === 'timeline' ? 'memories-timeline' : state.viewMode === 'gallery' ? 'memories-gallery' : 'memories-wall'}">
+                ${mems.map(renderMemCard).join('')}
+              </div>
+            </section>
+
+            ${gift.secretMessage?.enabled ? `
+              <section class="gift-section"><div class="secret-card" style="max-width:720px;margin:0 auto;">
+                <div style="font-size:2.2rem;">${state.secretUnlocked ? getUiIcon(cfg, 'secretUnlocked', '🔓', 40) : getUiIcon(cfg, 'secretLocked', '🔐', 40)}</div>
+                <h2>${esc(gift.secretMessage.question)}</h2>
+                ${state.secretUnlocked ? `<div class="secret-revealed">${esc(gift.secretMessage.message)}</div>` : `
+                  <div style="max-width:380px;margin:12px auto 0;">
+                    <input class="input" id="sec-in" value="${esc(state.secretInput)}" placeholder="اكتب الإجابة..." style="text-align:center;" />
+                    <div style="display:flex;gap:8px;justify-content:center;margin-top:10px;">
+                      <button type="button" class="btn btn-primary btn-sm" id="sec-try">فتح الرسالة</button>
+                      ${gift.secretMessage.hint ? `<button type="button" class="btn btn-secondary btn-sm" id="sec-hint">تلميح</button>` : ''}
+                    </div>
+                    ${state.showHint ? `<div class="alert alert-info" style="margin-top:10px;">${esc(gift.secretMessage.hint)}</div>` : ''}
+                    ${state.secretFeedback ? `<div class="alert alert-danger" style="margin-top:10px;">${esc(state.secretFeedback)}</div>` : ''}
+                  </div>
+                `}
+              </div></section>
+            ` : ''}
+
+            <section class="gift-section"><div class="card" style="text-align:center;max-width:720px;margin:0 auto;">
+              <h2>إلى ${esc(gift.recipientName)}</h2>
+              <p>${esc(gift.closingMessage || 'كل عام وأنت بخير!')}</p>
+            </div></section>
+          </main>
+
+          <button type="button" class="padlet-fab" id="open-comp"><span class="padlet-fab-plus">+</span><span>أضف بطاقة</span></button>
+
+          ${state.compOpen ? `
+            <div class="modal-backdrop" id="comp-bg"><div class="modal-card">
+              <div class="modal-header"><h3>📌 أضف بطاقة للحائط</h3><button type="button" class="btn btn-ghost btn-sm" id="comp-close">✕</button></div>
+              <div class="field"><label>العنوان</label><input class="input" id="qc-t" value="${esc(state.comp.title)}" /></div>
+              <div class="field"><label>رسالتك</label><textarea class="textarea" id="qc-x">${esc(state.comp.text)}</textarea></div>
+              <div class="field"><label>صورة (اختياري)</label><input type="file" accept="image/*" id="qc-f" /></div>
+              <div class="field"><label>لون البطاقة</label><div class="note-color-dots">${CARD_COLORS.map((c) => `<button type="button" class="note-color-dot dot-${c.id} ${state.comp.cardColor === c.id ? 'selected' : ''}" data-qcc="${c.id}"></button>`).join('')}</div></div>
+              <div class="grid-2" style="align-items:end;">
+                <div class="field"><label>اسمك</label><input class="input" id="qc-s" value="${esc(state.comp.senderName)}" /></div>
+                <div class="switch-row" style="margin-bottom:16px;"><label>إظهار اسمي</label><input type="checkbox" id="qc-sh" ${state.comp.showSender ? 'checked' : ''} /></div>
+              </div>
+              <button type="button" class="btn btn-primary btn-block" id="qc-go">نشر على الحائط</button>
+            </div></div>
+          ` : ''}
+
+          ${state.presentOpen ? `
+            <div class="present-overlay ${wallClass}" style="${wallStyle}">
+              <div class="present-topbar">
+                <span class="present-chip">▶ عرض تقديمي • ${esc(gift.recipientName)}</span>
+                <div style="display:flex;gap:8px;">
+                  <span class="present-chip">${sIdx + 1} / ${slides.length}</span>
+                  <button type="button" class="btn btn-primary btn-sm" id="pres-close">✕ إنهاء</button>
+                </div>
+              </div>
+              <div class="present-stage">
+                <button type="button" class="present-nav-btn present-prev" id="pres-prev" ${sIdx === 0 ? 'disabled' : ''}>→</button>
+                <article class="present-slide note-color-${esc(sl.cardColor || 'white')}">
+                  ${sl.mediaUrl && sl.type === 'photo' ? `<img class="present-slide-media" src="${esc(sl.mediaUrl)}" />` : ''}
+                  ${sl.mediaUrl && sl.type === 'video' ? `<video class="present-slide-media" controls src="${esc(sl.mediaUrl)}" style="background:#000;"></video>` : ''}
+                  ${sl.title ? `<h2>${esc(sl.title)}</h2>` : ''}
+                  ${sl.text ? `<p>${esc(sl.text)}</p>` : ''}
+                </article>
+                <button type="button" class="present-nav-btn present-next" id="pres-next" ${sIdx === slides.length - 1 ? 'disabled' : ''}>←</button>
+              </div>
+              <div class="present-bottom">
+                <div class="present-progress-track"><div class="present-progress-fill" style="width:${Math.round(((sIdx + 1) / slides.length) * 100)}%"></div></div>
+                <button type="button" class="btn btn-secondary btn-sm" id="pres-auto">${state.autoPlay ? '⏸ إيقاف التلقائي' : '▶ تشغيل تلقائي (6ث)'}</button>
+              </div>
+            </div>
+          ` : ''}
+        </div>
+      `;
+
+      bindNavLinks(appEl);
+      appEl.querySelectorAll('[data-vm]').forEach((b) => b.addEventListener('click', () => { state.viewMode = b.getAttribute('data-vm'); render(); }));
+      appEl.querySelectorAll('[data-br]').forEach((b) => b.addEventListener('click', () => { state.branchId = b.getAttribute('data-br'); render(); }));
+      appEl.querySelector('#sec-in')?.addEventListener('input', (e) => { state.secretInput = e.target.value; });
+      appEl.querySelector('#sec-hint')?.addEventListener('click', () => { state.showHint = !state.showHint; render(); });
+      appEl.querySelector('#sec-try')?.addEventListener('click', () => {
+        if (normalizeAr(state.secretInput) === normalizeAr(gift.secretMessage.answer)) {
+          state.secretUnlocked = true;
+          showToast('تم فتح الرسالة السرية!', 'success');
+        } else {
+          state.secretFeedback = 'الإجابة غير صحيحة، حاول مرة أخرى.';
+        }
+        render();
+      });
+
+      appEl.querySelector('#open-pres')?.addEventListener('click', () => { state.presentOpen = true; state.presentIndex = 0; render(); });
+      appEl.querySelector('#pres-close')?.addEventListener('click', () => { stopAuto(); state.presentOpen = false; render(); });
+      appEl.querySelector('#pres-prev')?.addEventListener('click', () => { state.presentIndex = Math.max(0, state.presentIndex - 1); render(); });
+      appEl.querySelector('#pres-next')?.addEventListener('click', () => { state.presentIndex = Math.min(slides.length - 1, state.presentIndex + 1); render(); });
+      appEl.querySelector('#pres-auto')?.addEventListener('click', () => { state.autoPlay ? stopAuto() : startAuto(); render(); });
+
+      appEl.querySelector('#open-comp')?.addEventListener('click', () => { state.compOpen = true; render(); });
+      appEl.querySelector('#comp-close')?.addEventListener('click', () => { state.compOpen = false; render(); });
+      appEl.querySelector('#qc-t')?.addEventListener('input', (e) => { state.comp.title = e.target.value; });
+      appEl.querySelector('#qc-x')?.addEventListener('input', (e) => { state.comp.text = e.target.value; });
+      appEl.querySelector('#qc-s')?.addEventListener('input', (e) => { state.comp.senderName = e.target.value; });
+      appEl.querySelector('#qc-sh')?.addEventListener('change', (e) => { state.comp.showSender = e.target.checked; });
+      appEl.querySelectorAll('[data-qcc]').forEach((b) => b.addEventListener('click', () => { state.comp.cardColor = b.getAttribute('data-qcc'); render(); }));
+      appEl.querySelector('#qc-f')?.addEventListener('change', async (e) => {
+        try { state.comp.mediaUrl = await readFileAsDataUrl(e.target.files[0]); showToast('تم تجهيز الصورة.', 'success'); }
+        catch (err) { showToast(err.message, 'error'); }
+      });
+      appEl.querySelector('#qc-go')?.addEventListener('click', () => {
+        if (!state.comp.title.trim() && !state.comp.text.trim() && !state.comp.mediaUrl) {
+          showToast('أضف نصًا أو صورة أولًا.', 'error');
+          return;
+        }
+        gift.memories.push({ id: 'mem_' + makeToken(5), type: state.comp.mediaUrl ? 'photo' : 'text', title: state.comp.title, text: state.comp.text, mediaUrl: state.comp.mediaUrl, senderName: state.comp.senderName, showSender: state.comp.showSender, cardColor: state.comp.cardColor, visibility: 'visible', date: new Date().toISOString().slice(0, 10) });
+        const all = getGifts();
+        const idx = all.findIndex((x) => x.slug === gift.slug);
+        if (idx >= 0) { all[idx] = gift; saveGifts(all); }
+        state.compOpen = false;
+        state.comp = { type: 'photo', title: '', text: '', mediaUrl: '', senderName: state.comp.senderName, showSender: state.comp.showSender, cardColor: 'butter' };
+        showToast('تمت إضافة بطاقتك!', 'success');
+        render();
+      });
+    }
+    render();
+  }
+
+  // ========== 5. CONTRIBUTOR VIEW ==========
+  function renderContributor(token) {
+    const gift = getGifts().find((g) => g.contribToken === token);
+    if (!gift) {
+      appEl.innerHTML = `<main class="container container-narrow" style="padding:60px 18px;text-align:center;"><div class="card"><h2>رابط المساهمة غير صالح</h2><a href="#/" class="btn btn-primary" data-nav="/">الرئيسية</a></div></main>`;
+      bindNavLinks(appEl);
+      return;
+    }
+    // Reuse recipient wall with composer opened!
+    navigate('/gift/' + gift.slug);
+  }
+
+  // ========== 6. SITE ADMIN VISUAL BUILDER ==========
+  function renderAdmin(token) {
+    if (token !== getAdminSecret()) {
+      appEl.innerHTML = `<main class="container container-narrow" style="padding:60px 18px;text-align:center;"><div class="card"><h2>غير مصرح بالوصول</h2><a href="#/" class="btn btn-primary" data-nav="/">العودة للموقع</a></div></main>`;
+      bindNavLinks(appEl);
+      return;
+    }
+    let cfg = getSiteConfig();
+    let tab = 'canvas';
+    let modal = null;
+    let dragPayload = null;
+
+    function persist(msg) {
+      saveSiteConfig(cfg);
+      if (msg) showToast(msg, 'success');
+      render();
+    }
+
+    function render() {
+      applyTheme(cfg);
+      document.title = cfg.siteName + ' — محرر الأدمن المرئي';
+      const gifts = getGifts();
+      appEl.innerHTML = `
+        <header class="topbar">
+          <div class="container topbar-inner">
+            <a href="#/" class="brand" data-nav="/">${brandMark(cfg, 38)}<span>${esc(cfg.siteName)} — لوحة الأدمن</span></a>
+            <div class="topbar-actions">
+              <a href="#/" class="btn btn-primary btn-sm" data-nav="/">معاينة الموقع</a>
+            </div>
+          </div>
+        </header>
+        <main class="container container-narrow" style="padding:22px 18px 60px;">
+          <nav class="tabs">
+            <button type="button" class="tab-btn ${tab === 'canvas' ? 'active' : ''}" data-at="canvas">🖱️ المحرر المرئي</button>
+            <button type="button" class="tab-btn ${tab === 'gifts' ? 'active' : ''}" data-at="gifts">🔗 الروابط والإهداءات (${gifts.length})</button>
+          </nav>
+
+          ${tab === 'canvas' ? `
+            <div class="builder-toolbar">
+              <button type="button" class="btn btn-primary btn-sm" data-om="brand">🎨 الشعار والاسم والألوان</button>
+              <button type="button" class="btn btn-secondary btn-sm" data-om="icons">🖼️ كل الإيموجيات والأيقونات</button>
+              <button type="button" class="btn btn-secondary btn-sm" data-om="hero">✍️ الواجهة الرئيسية</button>
+              <button type="button" class="btn btn-secondary btn-sm" id="add-cat">+ فئة مناسبة</button>
+              <button type="button" class="btn btn-secondary btn-sm" id="add-feat">+ بوكس ميزة</button>
+              <button type="button" class="btn btn-secondary btn-sm" data-om="footer">📝 التذييل</button>
+            </div>
+            <div class="builder-canvas">
+              ${(cfg.sections || []).map((sec, idx) => `
+                <div class="card" style="padding:12px;">
+                  <div class="drag-block ${sec.visible === false ? 'is-hidden' : ''}" draggable="true" data-dg="${idx}" style="border:none;box-shadow:none;padding:2px;">
+                    <div style="display:flex;align-items:center;gap:10px;"><span class="drag-handle">⋮⋮</span><strong>${idx + 1}. ${esc(sec.label)}</strong></div>
+                    <button type="button" class="btn btn-secondary btn-sm" data-tv="${idx}">${sec.visible === false ? 'إظهار' : 'إخفاء'}</button>
+                  </div>
+                  ${sec.id === 'categories' ? `
+                    <div class="visual-tile-grid">
+                      ${(cfg.categories || []).map((cat, ci) => `
+                        <button type="button" class="visual-tile ${cat.visible === false ? 'is-hidden' : ''}" data-edit-cat="${ci}">
+                          <div style="font-size:1.5rem;">${renderIcon(cat.emoji, cat.iconUrl, 28)}</div>
+                          <strong style="display:block;font-size:0.86rem;">${esc(cat.title)}</strong>
+                        </button>
+                      `).join('')}
+                    </div>
+                  ` : sec.id === 'features' ? `
+                    <div class="visual-tile-grid">
+                      ${(cfg.features || []).map((f, fi) => `
+                        <button type="button" class="visual-tile ${f.visible === false ? 'is-hidden' : ''}" data-edit-feat="${fi}">
+                          <div style="font-size:1.4rem;">${renderIcon(f.emoji, f.iconUrl, 26)}</div>
+                          <strong style="display:block;font-size:0.84rem;">${esc(f.title)}</strong>
+                        </button>
+                      `).join('')}
+                    </div>
+                  ` : ''}
+                </div>
+              `).join('')}
+            </div>
+          ` : `
+            <div class="card" style="margin-bottom:14px;">
+              <h3 style="margin-top:0;">الروابط</h3>
+              <div class="field"><label>رابط الناس العادية</label><div class="link-box"><span class="link-url">${esc(baseHashUrl('/'))}</span><button type="button" class="btn btn-secondary btn-sm" data-copy="${esc(baseHashUrl('/'))}">نسخ</button></div></div>
+              <div class="field"><label>رابط الأدمن السري</label><div class="link-box"><span class="link-url">${esc(baseHashUrl('/admin/' + token))}</span><button type="button" class="btn btn-secondary btn-sm" data-copy="${esc(baseHashUrl('/admin/' + token))}">نسخ</button></div></div>
+            </div>
+            <div class="card">
+              <h3 style="margin-top:0;">الغرف والإهداءات (${gifts.length})</h3>
+              ${gifts.map((g, idx) => `
+                <div class="link-box">
+                  <div><strong>${esc(g.recipientName)}</strong> • ${esc(g.occasion)}</div>
+                  <div style="display:flex;gap:6px;">
+                    <a href="#/gift/${esc(g.slug)}" class="btn btn-secondary btn-sm" data-nav="/gift/${esc(g.slug)}">عرض</a>
+                    <button type="button" class="btn btn-danger btn-sm" data-dgift="${idx}">حذف</button>
+                  </div>
+                </div>
+              `).join('') || '<p style="color:var(--text-muted);">لا توجد إهداءات بعد.</p>'}
+            </div>
+          `}
+        </main>
+
+        ${modal ? `
+          <div class="modal-backdrop" id="am-bg"><div class="modal-card">
+            <div class="modal-header"><h3>${modal.title}</h3><button type="button" class="btn btn-ghost btn-sm" id="am-x">✕</button></div>
+            ${modal.kind === 'brand' ? `
+              <div class="field"><label>اسم الموقع</label><input class="input" data-md="siteName" value="${esc(modal.draft.siteName)}" /></div>
+              <div class="field"><label>الإيموجي</label><input class="input" data-md="logoEmoji" value="${esc(modal.draft.logoEmoji)}" style="margin-bottom:8px;" />
+                <div class="emoji-picker-row">${EMOJI_CHOICES.map((e) => `<button type="button" class="emoji-pick-btn ${modal.draft.logoEmoji === e ? 'selected' : ''}" data-me="${e}">${e}</button>`).join('')}</div>
+              </div>
+              <div class="field"><label>رفع صورة شعار (Logo) أو رابط صورة</label>
+                <input type="file" accept="image/*" id="am-logo" />
+                <input class="input" style="margin-top:8px;" dir="ltr" placeholder="https://..." data-md="logoUrl" value="${esc(modal.draft.logoUrl || '')}" />
+                ${modal.draft.logoUrl ? `<div style="margin-top:8px;display:flex;align-items:center;gap:8px;"><img src="${esc(modal.draft.logoUrl)}" style="width:42px;height:42px;object-fit:contain;border-radius:8px;background:#fff;padding:2px;" /><button type="button" class="btn btn-ghost btn-sm" id="am-logo-clear">إزالة الصورة</button></div>` : ''}
+              </div>
+              <div class="field"><label>اللون الأساسي</label><div class="swatch-row">${COLOR_SWATCHES.map((c) => `<button type="button" class="swatch ${modal.draft.accentColor === c ? 'selected' : ''}" style="background:${c}" data-ma="${c}"></button>`).join('')}</div></div>
+              <div class="field"><label>الخلفية الافتراضية</label><div class="wallpaper-grid">${WALLPAPERS.map((w) => `<button type="button" class="wallpaper-option ${modal.draft.defaultWallpaper === w.id ? 'selected' : ''}" data-mw="${w.id}"><span class="wallpaper-thumb wall-bg-${w.id}"></span><span class="wallpaper-label">${w.label}</span></button>`).join('')}</div></div>
+            ` : modal.kind === 'icons' ? `
+              <p style="font-size:0.86rem;color:var(--text-muted);margin-top:0;">غيّر أي أيقونة في الموقع إلى <strong>إيموجي</strong> أو <strong>صورة مرفوعة</strong> (أو رابط صورة).</p>
+              ${Object.keys(modal.draft.uiIcons || defaultSiteConfig().uiIcons).map((k) => {
+                const entry = (modal.draft.uiIcons && modal.draft.uiIcons[k]) || { label: k, emoji: '✦', url: '' };
+                return `
+                  <div class="card-soft" style="margin-bottom:10px;padding:10px 12px;">
+                    <div style="display:flex;align-items:center;justify-content:space-between;gap:8px;margin-bottom:6px;">
+                      <strong>${renderIcon(entry.emoji, entry.url, 22)} ${esc(entry.label || k)}</strong>
+                      ${entry.url ? `<button type="button" class="btn btn-ghost btn-sm" data-ui-clear="${k}">إزالة الصورة</button>` : ''}
+                    </div>
+                    <div class="grid-2">
+                      <input class="input" type="text" value="${esc(entry.emoji)}" data-ui-emoji="${k}" placeholder="إيموجي" />
+                      <input type="file" accept="image/*" data-ui-upload="${k}" />
+                    </div>
+                    <input class="input" style="margin-top:6px;" dir="ltr" type="url" value="${esc(entry.url || '')}" data-ui-url="${k}" placeholder="أو رابط صورة https://..." />
+                  </div>
+                `;
+              }).join('')}
+            ` : (modal.kind === 'category' || modal.kind === 'feature') ? `
+              <div class="field"><label>الأيقونة (إيموجي)</label>
+                <input class="input" data-md="emoji" value="${esc(modal.draft.emoji || '')}" style="margin-bottom:8px;" />
+                <div class="emoji-picker-row">${EMOJI_CHOICES.map((e) => `<button type="button" class="emoji-pick-btn ${modal.draft.emoji === e ? 'selected' : ''}" data-item-em="${e}">${e}</button>`).join('')}</div>
+              </div>
+              <div class="field"><label>أو ارفع صورة للأيقونة / رابط صورة</label>
+                <input type="file" accept="image/*" id="am-item-icon" />
+                <input class="input" style="margin-top:8px;" dir="ltr" placeholder="https://..." data-md="iconUrl" value="${esc(modal.draft.iconUrl || '')}" />
+                ${modal.draft.iconUrl ? `<div style="margin-top:6px;display:flex;align-items:center;gap:8px;"><img src="${esc(modal.draft.iconUrl)}" style="width:40px;height:40px;object-fit:contain;border-radius:8px;" /><button type="button" class="btn btn-ghost btn-sm" id="am-item-clear">إزالة الصورة</button></div>` : ''}
+              </div>
+              <div class="field"><label>الاسم / العنوان</label><input class="input" data-md="title" value="${esc(modal.draft.title)}" /></div>
+              <div class="field"><label>الوصف</label><input class="input" data-md="${modal.kind === 'category' ? 'subtitle' : 'description'}" value="${esc(modal.kind === 'category' ? modal.draft.subtitle : modal.draft.description)}" /></div>
+              <div class="switch-row"><label>ظاهر في الموقع</label><input type="checkbox" id="am-vis" ${modal.draft.visible !== false ? 'checked' : ''} /></div>
+              <button type="button" class="btn btn-danger btn-sm" id="am-del-item">حذف هذا العنصر</button>
+            ` : modal.kind === 'hero' ? `
+              <div class="field"><label>العنوان الرئيسي</label><input class="input" data-md="heroTitle" value="${esc(modal.draft.heroTitle)}" /></div>
+              <div class="field"><label>الوصف</label><textarea class="textarea" data-md="heroSubtitle">${esc(modal.draft.heroSubtitle)}</textarea></div>
+              <div class="field"><label>نص الزر الأساسي</label><input class="input" data-md="heroCtaText" value="${esc(modal.draft.heroCtaText)}" /></div>
+            ` : `
+              <div class="field"><label>نص التذييل</label><input class="input" data-md="footerText" value="${esc(modal.draft.footerText)}" /></div>
+            `}
+            <div style="display:flex;justify-content:flex-end;gap:8px;margin-top:14px;">
+              <button type="button" class="btn btn-secondary btn-sm" id="am-cancel">إلغاء</button>
+              <button type="button" class="btn btn-primary btn-sm" id="am-save">حفظ وتطبيق</button>
+            </div>
+          </div></div>
+        ` : ''}
+      `;
+
+      bindNavLinks(appEl);
+      appEl.querySelectorAll('[data-at]').forEach((b) => b.addEventListener('click', () => { tab = b.getAttribute('data-at'); render(); }));
+      appEl.querySelectorAll('[data-copy]').forEach((b) => b.addEventListener('click', () => copyText(b.getAttribute('data-copy'))));
+      appEl.querySelectorAll('[data-tv]').forEach((b) => b.addEventListener('click', () => {
+        const s = cfg.sections[Number(b.getAttribute('data-tv'))];
+        s.visible = s.visible === false;
+        persist('تم تحديث ظهور القسم');
+      }));
+      appEl.querySelectorAll('[data-dg]').forEach((el) => {
+        el.addEventListener('dragstart', () => { dragPayload = Number(el.getAttribute('data-dg')); });
+        el.addEventListener('dragover', (e) => e.preventDefault());
+        el.addEventListener('drop', (e) => {
+          e.preventDefault();
+          const to = Number(el.getAttribute('data-dg'));
+          if (dragPayload === null || dragPayload === to) return;
+          const [m] = cfg.sections.splice(dragPayload, 1);
+          cfg.sections.splice(to, 0, m);
+          dragPayload = null;
+          persist('تم إعادة ترتيب الأقسام');
+        });
+      });
+      appEl.querySelectorAll('[data-om]').forEach((b) => b.addEventListener('click', () => {
+        const kind = b.getAttribute('data-om');
+        const titles = { brand: '🎨 الشعار والاسم والألوان', icons: '🖼️ كل الإيموجيات والأيقونات', hero: '✍️ الواجهة الرئيسية', footer: '📝 التذييل' };
+        const draft = kind === 'icons'
+          ? { uiIcons: JSON.parse(JSON.stringify(cfg.uiIcons || defaultSiteConfig().uiIcons)) }
+          : { ...cfg };
+        modal = { kind, title: titles[kind] || 'تعديل', draft };
+        render();
+      }));
+      appEl.querySelectorAll('[data-edit-cat]').forEach((b) => b.addEventListener('click', () => {
+        const idx = Number(b.getAttribute('data-edit-cat'));
+        modal = { kind: 'category', index: idx, title: 'تعديل أيقونة وبيانات الفئة', draft: { ...cfg.categories[idx] } };
+        render();
+      }));
+      appEl.querySelectorAll('[data-edit-feat]').forEach((b) => b.addEventListener('click', () => {
+        const idx = Number(b.getAttribute('data-edit-feat'));
+        modal = { kind: 'feature', index: idx, title: 'تعديل أيقونة وبيانات الميزة', draft: { ...cfg.features[idx] } };
+        render();
+      }));
+      appEl.querySelector('#add-cat')?.addEventListener('click', () => {
+        cfg.categories.push({ id: 'cat_' + makeToken(4), occasion: 'مناسبة جديدة', emoji: '🎁', iconUrl: '', title: 'مناسبة جديدة', subtitle: 'وصف قصير', visible: true });
+        persist('تمت إضافة فئة جديدة');
+      });
+      appEl.querySelector('#add-feat')?.addEventListener('click', () => {
+        if (!Array.isArray(cfg.features)) cfg.features = [];
+        cfg.features.push({ id: 'feat_' + makeToken(4), emoji: '✨', iconUrl: '', title: 'ميزة جديدة', description: 'وصف الميزة', visible: true });
+        persist('تمت إضافة بوكس ميزة جديد');
+      });
+      appEl.querySelectorAll('[data-dgift]').forEach((b) => b.addEventListener('click', () => {
+        const list = getGifts();
+        list.splice(Number(b.getAttribute('data-dgift')), 1);
+        saveGifts(list);
+        showToast('تم حذف الإهداء.', 'success');
+        render();
+      }));
+
+      if (modal) {
+        appEl.querySelector('#am-x')?.addEventListener('click', () => { modal = null; render(); });
+        appEl.querySelector('#am-cancel')?.addEventListener('click', () => { modal = null; render(); });
+        appEl.querySelectorAll('[data-md]').forEach((el) => el.addEventListener('input', () => { modal.draft[el.getAttribute('data-md')] = el.value; }));
+        appEl.querySelectorAll('[data-me]').forEach((b) => b.addEventListener('click', () => { modal.draft.logoEmoji = b.getAttribute('data-me'); render(); }));
+        appEl.querySelectorAll('[data-ma]').forEach((b) => b.addEventListener('click', () => { modal.draft.accentColor = b.getAttribute('data-ma'); render(); }));
+        appEl.querySelectorAll('[data-mw]').forEach((b) => b.addEventListener('click', () => { modal.draft.defaultWallpaper = b.getAttribute('data-mw'); render(); }));
+        appEl.querySelector('#am-logo')?.addEventListener('change', async (e) => {
+          try { modal.draft.logoUrl = await readFileAsDataUrl(e.target.files[0]); showToast('تم رفع الشعار.', 'success'); render(); }
+          catch (err) { showToast(err.message, 'error'); }
+        });
+        appEl.querySelector('#am-logo-clear')?.addEventListener('click', () => { modal.draft.logoUrl = ''; render(); });
+        appEl.querySelectorAll('[data-item-em]').forEach((b) => b.addEventListener('click', () => { modal.draft.emoji = b.getAttribute('data-item-em'); modal.draft.iconUrl = ''; render(); }));
+        appEl.querySelector('#am-item-icon')?.addEventListener('change', async (e) => {
+          try { modal.draft.iconUrl = await readFileAsDataUrl(e.target.files[0]); showToast('تم رفع الأيقونة.', 'success'); render(); }
+          catch (err) { showToast(err.message, 'error'); }
+        });
+        appEl.querySelector('#am-item-clear')?.addEventListener('click', () => { modal.draft.iconUrl = ''; render(); });
+        appEl.querySelector('#am-vis')?.addEventListener('change', (e) => { modal.draft.visible = e.target.checked; });
+        appEl.querySelector('#am-del-item')?.addEventListener('click', () => {
+          if (modal.kind === 'category') cfg.categories.splice(modal.index, 1);
+          if (modal.kind === 'feature') cfg.features.splice(modal.index, 1);
+          modal = null;
+          persist('تم حذف العنصر');
+        });
+        appEl.querySelectorAll('[data-ui-emoji]').forEach((el) => el.addEventListener('input', () => {
+          modal.draft.uiIcons[el.getAttribute('data-ui-emoji')].emoji = el.value;
+        }));
+        appEl.querySelectorAll('[data-ui-url]').forEach((el) => el.addEventListener('input', () => {
+          modal.draft.uiIcons[el.getAttribute('data-ui-url')].url = el.value;
+        }));
+        appEl.querySelectorAll('[data-ui-clear]').forEach((b) => b.addEventListener('click', () => {
+          modal.draft.uiIcons[b.getAttribute('data-ui-clear')].url = '';
+          render();
+        }));
+        appEl.querySelectorAll('[data-ui-upload]').forEach((el) => el.addEventListener('change', async () => {
+          const k = el.getAttribute('data-ui-upload');
+          try { modal.draft.uiIcons[k].url = await readFileAsDataUrl(el.files[0]); showToast('تم رفع الأيقونة.', 'success'); render(); }
+          catch (err) { showToast(err.message, 'error'); }
+        }));
+        appEl.querySelector('#am-save')?.addEventListener('click', () => {
+          if (modal.kind === 'category') {
+            modal.draft.occasion = modal.draft.title || modal.draft.occasion;
+            cfg.categories[modal.index] = modal.draft;
+          } else if (modal.kind === 'feature') {
+            cfg.features[modal.index] = modal.draft;
+          } else if (modal.kind === 'icons') {
+            cfg.uiIcons = modal.draft.uiIcons;
+          } else {
+            cfg = { ...cfg, ...modal.draft };
+          }
+          modal = null;
+          persist('تم الحفظ وتحديث جميع الأيقونات!');
+        });
+      }
+    }
+    render();
+  }
+
+  function route() {
+    cleanup();
+    const { path, params } = parseHash();
+    if (path === '/' || path === '') return renderLanding();
+    if (path === '/rooms') return renderRooms(params.get('occasion') || '');
+    if (path === '/create') return renderCreator(null, params.get('occasion') || '');
+    let m = path.match(/^\/manage\/([^/]+)$/);
+    if (m) return renderCreator(decodeURIComponent(m[1]), '');
+    m = path.match(/^\/contribute\/([^/]+)$/);
+    if (m) return renderContributor(decodeURIComponent(m[1]));
+    m = path.match(/^\/gift\/([^/]+)$/);
+    if (m) return renderRecipient(decodeURIComponent(m[1]), params.get('present') || '');
+    m = path.match(/^\/admin\/([^/]+)$/);
+    if (m) return renderAdmin(decodeURIComponent(m[1]));
+    return renderLanding();
+  }
+
+  window.addEventListener('hashchange', route);
+  route();
+})();
