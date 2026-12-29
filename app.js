@@ -196,12 +196,14 @@
       return fallback;
     }
   }
-  function writeJson(key, val) {
+  function writeJson(key, val, silent) {
     try {
       localStorage.setItem(key, JSON.stringify(val));
       return true;
     } catch {
-      showToast('مساحة التخزين المحلية ممتلئة؛ استخدم صورًا أصغر أو روابط خارجية.', 'error');
+      if (!silent) {
+        showToast('التخزين المحلي ممتلئ — سيتم الاعتماد على الحفظ السحابي.', 'info');
+      }
       return false;
     }
   }
@@ -222,8 +224,8 @@
   function getGifts() {
     return readJson(KEYS.gifts, []);
   }
-  function saveGifts(list) {
-    return writeJson(KEYS.gifts, list);
+  function saveGifts(list, silent) {
+    return writeJson(KEYS.gifts, list, silent !== false);
   }
 
   // Utilities
@@ -323,11 +325,78 @@
     const entry = (cfg && cfg.uiIcons && cfg.uiIcons[key]) || { emoji: fallbackEmoji, url: '' };
     return renderIcon(entry.emoji || fallbackEmoji, entry.url || '', size || 20);
   }
+  function parseMusicSource(rawUrl) {
+    const url = String(rawUrl || '').trim();
+    if (!url) return { type: 'none', url: '' };
+    // YouTube (watch, youtu.be, shorts, embed, music.youtube.com)
+    const ytMatch = url.match(/(?:youtube\.com\/(?:watch\?.*?v=|embed\/|shorts\/)|youtu\.be\/)([A-Za-z0-9_-]{11})/i);
+    if (ytMatch) {
+      const id = ytMatch[1];
+      return {
+        type: 'youtube',
+        id,
+        url,
+        embedUrl: 'https://www.youtube.com/embed/' + id + '?autoplay=1&loop=1&playlist=' + id + '&playsinline=1&rel=0',
+      };
+    }
+    // Spotify (track, album, playlist, episode)
+    const spMatch = url.match(/open\.spotify\.com\/(?:intl-[a-z]+\/)?(track|album|playlist|episode)\/([A-Za-z0-9]+)/i);
+    if (spMatch) {
+      return {
+        type: 'spotify',
+        kind: spMatch[1],
+        id: spMatch[2],
+        url,
+        embedUrl: 'https://open.spotify.com/embed/' + spMatch[1] + '/' + spMatch[2] + '?utm_source=generator',
+      };
+    }
+    if (url.startsWith('data:audio/') || /\.(mp3|wav|ogg|m4a|aac)(\?.*)?$/i.test(url)) {
+      return { type: 'audio', url };
+    }
+    return { type: 'link', url };
+  }
+
+  function compressImageFile(file, maxDim, quality) {
+    return new Promise((resolve, reject) => {
+      const reader = new FileReader();
+      reader.onload = () => {
+        const img = new Image();
+        img.onload = () => {
+          let w = img.naturalWidth || img.width;
+          let h = img.naturalHeight || img.height;
+          if (w > maxDim || h > maxDim) {
+            if (w >= h) { h = Math.round((h * maxDim) / w); w = maxDim; }
+            else { w = Math.round((w * maxDim) / h); h = maxDim; }
+          }
+          const canvas = document.createElement('canvas');
+          canvas.width = w;
+          canvas.height = h;
+          const ctx = canvas.getContext('2d');
+          ctx.drawImage(img, 0, 0, w, h);
+          try {
+            const dataUrl = canvas.toDataURL('image/jpeg', quality);
+            resolve(dataUrl);
+          } catch {
+            resolve(reader.result);
+          }
+        };
+        img.onerror = () => resolve(reader.result);
+        img.src = reader.result;
+      };
+      reader.onerror = () => reject(new Error('تعذرت قراءة الصورة.'));
+      reader.readAsDataURL(file);
+    });
+  }
+
   function readFileAsDataUrl(file) {
     return new Promise((resolve, reject) => {
       if (!file) return reject(new Error('لم يتم اختيار ملف.'));
+      // Auto-compress images (makes 5MB phone photos ~90KB so mobile never freezes and storage never fills!)
+      if (file.type && file.type.startsWith('image/') && file.type !== 'image/svg+xml' && file.type !== 'image/gif') {
+        return compressImageFile(file, 1100, 0.76).then(resolve).catch(reject);
+      }
       if (file.size > 4 * 1024 * 1024) {
-        return reject(new Error('في نسخة HTML المحلية يُفضّل ملف أصغر من 4 ميجابايت، أو الصق رابطًا مباشرًا.'));
+        return reject(new Error('الملف كبير جدًا؛ استخدم ملفًا أصغر من 4 ميجابايت أو الصق رابطًا مباشرًا.'));
       }
       const reader = new FileReader();
       reader.onload = () => resolve(reader.result);
@@ -1019,12 +1088,24 @@
         `;
       }
       if (state.activeTab === 'music') {
+        const srcInfo = parseMusicSource(g.music.url);
         return `
           <div class="card">
             <h3 style="margin-top:0;">موسيقى الخلفية</h3>
+            <p style="color:var(--text-muted);font-size:0.9rem;margin-top:0;">يمكنك وضع رابط <strong>YouTube</strong> أو <strong>Spotify</strong> أو رابط صوت مباشر (<strong>MP3 / WAV / OGG</strong>). لا يبدأ الصوت إلا بعد ضغط المستلم على زر فتح الهدية.</p>
             <div class="switch-row"><label>تفعيل موسيقى الخلفية</label><input type="checkbox" ${g.music.enabled ? 'checked' : ''} id="m-en" /></div>
-            <div class="field"><label>العنوان</label><input class="input" id="m-title" value="${esc(g.music.title || '')}" /></div>
-            <div class="field"><label>رابط صوت مباشر (MP3 / WAV / OGG)</label><input class="input" dir="ltr" id="m-url" value="${esc(g.music.url || '')}" placeholder="https://..." /></div>
+            <div class="field"><label>عنوان المقطع (اختياري)</label><input class="input" id="m-title" value="${esc(g.music.title || '')}" placeholder="مثال: أغنية عيد الميلاد" /></div>
+            <div class="field">
+              <label>رابط YouTube أو Spotify أو MP3</label>
+              <input class="input" dir="ltr" id="m-url" value="${esc(g.music.url || '')}" placeholder="https://youtu.be/... أو https://open.spotify.com/track/..." />
+              <div style="margin-top:8px;">
+                ${srcInfo.type === 'youtube' ? '<span class="badge badge-success">✓ تم التعرف على رابط YouTube — سيُشغّل في الخلفية</span>'
+                  : srcInfo.type === 'spotify' ? '<span class="badge badge-success">✓ تم التعرف على رابط Spotify — سيظهر مشغّل Spotify</span>'
+                  : srcInfo.type === 'audio' ? '<span class="badge badge-success">✓ تم التعرف على ملف صوت مباشر</span>'
+                  : srcInfo.type === 'link' ? '<span class="badge badge-warning">رابط خارجي — سيظهر زر فتح خارجي</span>'
+                  : ''}
+              </div>
+            </div>
           </div>
         `;
       }
@@ -1193,7 +1274,11 @@
       appEl.querySelector('#goto-mem')?.addEventListener('click', () => { state.activeTab = 'memories'; render(); });
       appEl.querySelector('#m-en')?.addEventListener('change', (e) => { state.gift.music.enabled = e.target.checked; });
       appEl.querySelector('#m-title')?.addEventListener('input', (e) => { state.gift.music.title = e.target.value; });
-      appEl.querySelector('#m-url')?.addEventListener('input', (e) => { state.gift.music.url = e.target.value; });
+      appEl.querySelector('#m-url')?.addEventListener('input', (e) => {
+        state.gift.music.url = e.target.value.trim();
+        if (state.gift.music.url) state.gift.music.enabled = true;
+      });
+      appEl.querySelector('#m-url')?.addEventListener('change', () => render());
 
       appEl.querySelector('#b-en')?.addEventListener('change', (e) => { state.gift.branches.enabled = e.target.checked; });
       appEl.querySelector('#b-prompt')?.addEventListener('input', (e) => { state.gift.branches.prompt = e.target.value; });
@@ -1321,8 +1406,18 @@
       autoPlay: false,
       compOpen: false,
       lastShareUrl: '',
+      musicCollapsed: false,
+      musicMuted: false,
       comp: { type: 'photo', title: '', text: '', mediaUrl: '', senderName: '', showSender: true, cardColor: 'butter' },
     };
+
+    const musicInfo = gift.music && gift.music.enabled ? parseMusicSource(gift.music.url) : { type: 'none' };
+    let bgAudio = null;
+    if (musicInfo.type === 'audio') {
+      bgAudio = new Audio(musicInfo.url);
+      bgAudio.loop = true;
+      bgAudio.volume = 0.65;
+    }
 
     function getMemories() {
       return (gift.memories || []).filter((m) => m.visibility === 'visible');
@@ -1368,7 +1463,7 @@
             </span>
             ${m.date ? `<span class="badge badge-neutral" style="font-size:0.74rem;">${esc(formatDateAr(m.date))}</span>` : ''}
           </div>
-          ${m.mediaUrl && m.type === 'photo' ? `<div style="padding:4px 12px 0;"><img class="memory-media" src="${esc(m.mediaUrl)}" alt="${esc(m.title || '')}" style="border-radius:12px;" /></div>` : ''}
+          ${m.mediaUrl && m.type === 'photo' ? `<div style="padding:4px 12px 0;"><img class="memory-media" loading="lazy" decoding="async" src="${esc(m.mediaUrl)}" alt="${esc(m.title || '')}" style="border-radius:12px;" /></div>` : ''}
           ${m.mediaUrl && m.type === 'video' ? `<div style="padding:4px 12px 0;"><video class="memory-media" controls src="${esc(m.mediaUrl)}" style="border-radius:12px;background:#000;"></video></div>` : ''}
           <div class="memory-body" style="padding:14px 16px 16px;">
             ${m.title ? `<h3 class="memory-title">${esc(m.title)}</h3>` : ''}
@@ -1387,7 +1482,7 @@
         appEl.innerHTML = `
           <main class="gift-intro padlet-board ${wallClass}" style="${wallStyle}padding-bottom:28px;">
             <div class="gift-intro-card">
-              ${gift.heroPhotoUrl ? `<img src="${esc(gift.heroPhotoUrl)}" alt="${esc(gift.title)}" style="width:100%;max-height:240px;object-fit:cover;border-radius:16px;margin-bottom:14px;border:1px solid var(--border);" />` : `<div class="gift-intro-icon">${getUiIcon(cfg, 'gift', '🎁', 56)}</div>`}
+              ${gift.heroPhotoUrl ? `<img decoding="async" src="${esc(gift.heroPhotoUrl)}" alt="${esc(gift.title)}" style="width:100%;max-height:240px;object-fit:cover;border-radius:16px;margin-bottom:14px;border:1px solid var(--border);" />` : `<div class="gift-intro-icon">${getUiIcon(cfg, 'gift', '🎁', 56)}</div>`}
               <span class="badge">${esc(gift.occasion)}</span>
               <h1 style="margin:14px 0 10px;">${esc(gift.title)}</h1>
               ${gift.introMessage ? `<p style="color:var(--text-muted);">${esc(gift.introMessage)}</p>` : ''}
@@ -1398,6 +1493,7 @@
         appEl.querySelector('#start-btn')?.addEventListener('click', () => {
           state.started = true;
           if (isPresDefault) { state.presentOpen = true; state.presentIndex = 0; }
+          if (bgAudio) { bgAudio.play().catch(() => {}); }
           render();
         });
         return;
@@ -1430,7 +1526,7 @@
             ${gift.heroPhotoUrl ? `
               <section class="gift-section" style="padding-top:12px;">
                 <div class="card" style="max-width:720px;margin:0 auto;padding:12px;text-align:center;">
-                  <img src="${esc(gift.heroPhotoUrl)}" alt="${esc(gift.title)}" style="width:100%;max-height:380px;object-fit:cover;border-radius:14px;" />
+                  <img loading="lazy" decoding="async" src="${esc(gift.heroPhotoUrl)}" alt="${esc(gift.title)}" style="width:100%;max-height:380px;object-fit:cover;border-radius:14px;" />
                   ${gift.introMessage ? `<p style="margin:12px 6px 4px;color:var(--text-muted);">${esc(gift.introMessage)}</p>` : ''}
                 </div>
               </section>
@@ -1484,6 +1580,35 @@
 
           <button type="button" class="padlet-fab" id="open-comp"><span class="padlet-fab-plus">+</span><span>أضف بطاقة</span></button>
 
+          ${musicInfo.type === 'youtube' ? `
+            <div style="position:fixed;bottom:14px;right:14px;z-index:70;width:${state.musicCollapsed ? 'auto' : 'min(88vw, 310px)'};background:var(--surface);border:1px solid var(--border);border-radius:16px;padding:8px;box-shadow:var(--shadow-lg);">
+              <div style="display:flex;align-items:center;justify-content:space-between;gap:8px;margin-bottom:${state.musicCollapsed ? '0' : '6px'};">
+                <span style="font-size:0.82rem;font-weight:700;overflow:hidden;text-overflow:ellipsis;white-space:nowrap;">🎵 ${esc(gift.music.title || 'موسيقى الخلفية')}</span>
+                <button type="button" class="btn btn-ghost btn-sm" id="toggle-music-box" style="min-height:28px;padding:2px 8px;">${state.musicCollapsed ? 'إظهار' : 'تصغير'}</button>
+              </div>
+              <iframe style="width:100%;height:${state.musicCollapsed ? '1px' : '150px'};border:0;border-radius:10px;${state.musicCollapsed ? 'opacity:0;pointer-events:none;position:absolute;' : ''}" src="${esc(musicInfo.embedUrl)}" allow="autoplay; encrypted-media" allowfullscreen></iframe>
+            </div>
+          ` : musicInfo.type === 'spotify' ? `
+            <div style="position:fixed;bottom:14px;right:14px;z-index:70;width:${state.musicCollapsed ? 'auto' : 'min(88vw, 310px)'};background:var(--surface);border:1px solid var(--border);border-radius:16px;padding:8px;box-shadow:var(--shadow-lg);">
+              <div style="display:flex;align-items:center;justify-content:space-between;gap:8px;margin-bottom:${state.musicCollapsed ? '0' : '6px'};">
+                <span style="font-size:0.82rem;font-weight:700;">🎵 ${esc(gift.music.title || 'Spotify')}</span>
+                <button type="button" class="btn btn-ghost btn-sm" id="toggle-music-box" style="min-height:28px;padding:2px 8px;">${state.musicCollapsed ? 'إظهار' : 'تصغير'}</button>
+              </div>
+              <iframe style="width:100%;height:80px;border:0;border-radius:10px;${state.musicCollapsed ? 'display:none;' : ''}" src="${esc(musicInfo.embedUrl)}" allow="autoplay; clipboard-write; encrypted-media; fullscreen; picture-in-picture"></iframe>
+            </div>
+          ` : musicInfo.type === 'audio' ? `
+            <div class="audio-dock">
+              <button type="button" class="btn btn-primary btn-sm" id="dock-play-btn">${bgAudio && !bgAudio.paused ? '⏸ إيقاف' : '▶ تشغيل'}</button>
+              <div class="audio-dock-title">${esc(gift.music.title || 'موسيقى الخلفية')}</div>
+              <button type="button" class="btn btn-secondary btn-sm" id="dock-mute-btn">${state.musicMuted ? '🔇' : '🔊'}</button>
+            </div>
+          ` : musicInfo.type === 'link' ? `
+            <div class="audio-dock">
+              <div class="audio-dock-title">🎵 ${esc(gift.music.title || 'رابط صوت')}</div>
+              <a href="${esc(musicInfo.url)}" target="_blank" rel="noopener noreferrer" class="btn btn-secondary btn-sm">فتح ↗</a>
+            </div>
+          ` : ''}
+
           ${state.compOpen ? `
             <div class="modal-backdrop" id="comp-bg"><div class="modal-card">
               <div class="modal-header"><h3>📌 أضف بطاقة للحائط</h3><button type="button" class="btn btn-ghost btn-sm" id="comp-close">✕</button></div>
@@ -1532,6 +1657,17 @@
       `;
 
       bindNavLinks(appEl);
+      appEl.querySelector('#toggle-music-box')?.addEventListener('click', () => { state.musicCollapsed = !state.musicCollapsed; render(); });
+      appEl.querySelector('#dock-play-btn')?.addEventListener('click', () => {
+        if (!bgAudio) return;
+        if (bgAudio.paused) bgAudio.play().then(render).catch(() => {});
+        else { bgAudio.pause(); render(); }
+      });
+      appEl.querySelector('#dock-mute-btn')?.addEventListener('click', () => {
+        state.musicMuted = !state.musicMuted;
+        if (bgAudio) bgAudio.muted = state.musicMuted;
+        render();
+      });
       appEl.querySelectorAll('[data-vm]').forEach((b) => b.addEventListener('click', () => { state.viewMode = b.getAttribute('data-vm'); render(); }));
       appEl.querySelectorAll('[data-br]').forEach((b) => b.addEventListener('click', () => { state.branchId = b.getAttribute('data-br'); render(); }));
       appEl.querySelector('#sec-in')?.addEventListener('input', (e) => { state.secretInput = e.target.value; });
