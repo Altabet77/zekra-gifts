@@ -807,6 +807,7 @@
       recipientName: '',
       occasion,
       title: '',
+      heroPhotoUrl: '',
       introMessage: '',
       closingMessage: '',
       theme: {
@@ -899,6 +900,22 @@
               </div>
             </div>
             <div class="field"><label>عنوان الإهداء</label><input class="input" value="${esc(g.title)}" data-bind="title" placeholder="مثال: أجمل لحظاتنا معًا" /></div>
+            <div class="field">
+              <label>📷 صورة داخل الهدية (من غير صورة الغلاف/الخلفية — اختيارية)</label>
+              <div class="upload-zone" style="margin-top:4px;">
+                <input type="file" accept="image/*" id="hero-photo-upload" />
+                <div style="font-size:0.82rem;color:var(--text-muted);margin-top:6px;">
+                  ${g.heroPhotoUrl ? '✓ تم إرفاق صورة للهدية' : 'ارفع صورة تظهر داخل بطاقة الهدية نفسها أو الصق رابطًا بالأسفل'}
+                </div>
+                ${g.heroPhotoUrl ? `
+                  <div style="margin-top:10px;display:flex;flex-direction:column;align-items:center;gap:6px;">
+                    <img src="${esc(g.heroPhotoUrl)}" alt="معاينة صورة الهدية" style="max-height:190px;max-width:100%;object-fit:cover;border-radius:14px;border:1px solid var(--border);" />
+                    <button type="button" class="btn btn-ghost btn-sm" id="hero-photo-clear">إزالة الصورة</button>
+                  </div>
+                ` : ''}
+                <input class="input" style="margin-top:8px;" dir="ltr" placeholder="أو رابط صورة مباشر https://..." value="${esc(g.heroPhotoUrl && !g.heroPhotoUrl.startsWith('data:') ? g.heroPhotoUrl : '')}" id="hero-photo-url" />
+              </div>
+            </div>
             <div class="field"><label>رسالة البداية</label><textarea class="textarea" data-bind="introMessage">${esc(g.introMessage)}</textarea></div>
             <div class="field"><label>رسالة الخاتمة</label><textarea class="textarea" data-bind="closingMessage">${esc(g.closingMessage)}</textarea></div>
           </div>
@@ -968,6 +985,12 @@
                     <label>${m.type === 'photo' ? 'رفع صورة أو رابط' : 'رفع فيديو أو رابط'}</label>
                     <input type="file" accept="${m.type === 'photo' ? 'image/*' : 'video/*'}" data-mu="${i}" />
                     <input class="input" style="margin-top:8px;" dir="ltr" placeholder="https://..." value="${esc(m.mediaUrl || '')}" data-mf="${i}:mediaUrl" />
+                    ${m.mediaUrl && m.type === 'photo' ? `
+                      <div style="margin-top:8px;display:flex;align-items:center;gap:10px;flex-wrap:wrap;">
+                        <img src="${esc(m.mediaUrl)}" alt="" style="max-height:140px;max-width:100%;object-fit:cover;border-radius:12px;border:1px solid var(--border);" />
+                        <button type="button" class="btn btn-ghost btn-sm" data-clear-mem-media="${i}">إزالة الصورة</button>
+                      </div>
+                    ` : ''}
                   </div>
                 ` : ''}
                 <div class="grid-2" style="align-items:end;">
@@ -1116,6 +1139,19 @@
       appEl.querySelectorAll('[data-acc]').forEach((b) => b.addEventListener('click', () => { state.gift.theme.accentColor = b.getAttribute('data-acc'); render(); }));
       appEl.querySelectorAll('[data-lay]').forEach((b) => b.addEventListener('click', () => { state.gift.theme.layout = b.getAttribute('data-lay'); render(); }));
       appEl.querySelectorAll('[data-wp]').forEach((b) => b.addEventListener('click', () => { state.gift.theme.wallpaper = b.getAttribute('data-wp'); render(); }));
+      appEl.querySelector('#hero-photo-url')?.addEventListener('input', (e) => { state.gift.heroPhotoUrl = e.target.value.trim(); });
+      appEl.querySelector('#hero-photo-clear')?.addEventListener('click', () => { state.gift.heroPhotoUrl = ''; render(); });
+      appEl.querySelector('#hero-photo-upload')?.addEventListener('change', async (e) => {
+        try {
+          state.gift.heroPhotoUrl = await readFileAsDataUrl(e.target.files[0]);
+          showToast('تمت إضافة صورة داخل الهدية!', 'success');
+          render();
+        } catch (err) { showToast(err.message, 'error'); }
+      });
+      appEl.querySelectorAll('[data-clear-mem-media]').forEach((b) => b.addEventListener('click', () => {
+        state.gift.memories[Number(b.getAttribute('data-clear-mem-media'))].mediaUrl = '';
+        render();
+      }));
       appEl.querySelector('#wp-url')?.addEventListener('input', (e) => { state.gift.theme.wallpaperUrl = e.target.value; });
       appEl.querySelector('#wp-clear')?.addEventListener('click', () => { state.gift.theme.wallpaperUrl = ''; state.gift.theme.wallpaper = 'dots'; render(); });
       appEl.querySelector('#wp-upload')?.addEventListener('change', async (e) => {
@@ -1293,7 +1329,7 @@
     }
     function getSlides() {
       return [
-        { kind: 'cover', title: gift.title, text: gift.introMessage || 'إهداء خاص إلى ' + gift.recipientName, cardColor: 'white' },
+        { kind: 'cover', type: gift.heroPhotoUrl ? 'photo' : '', mediaUrl: gift.heroPhotoUrl || '', title: gift.title, text: gift.introMessage || 'إهداء خاص إلى ' + gift.recipientName, cardColor: 'white' },
         ...getMemories().map((m) => ({ kind: 'memory', ...m })),
         { kind: 'closing', title: 'إلى ' + gift.recipientName, text: gift.closingMessage || 'كل عام وأنت بخير!', cardColor: 'butter' },
       ];
@@ -1351,7 +1387,7 @@
         appEl.innerHTML = `
           <main class="gift-intro padlet-board ${wallClass}" style="${wallStyle}padding-bottom:28px;">
             <div class="gift-intro-card">
-              <div class="gift-intro-icon">${getUiIcon(cfg, 'gift', '🎁', 56)}</div>
+              ${gift.heroPhotoUrl ? `<img src="${esc(gift.heroPhotoUrl)}" alt="${esc(gift.title)}" style="width:100%;max-height:240px;object-fit:cover;border-radius:16px;margin-bottom:14px;border:1px solid var(--border);" />` : `<div class="gift-intro-icon">${getUiIcon(cfg, 'gift', '🎁', 56)}</div>`}
               <span class="badge">${esc(gift.occasion)}</span>
               <h1 style="margin:14px 0 10px;">${esc(gift.title)}</h1>
               ${gift.introMessage ? `<p style="color:var(--text-muted);">${esc(gift.introMessage)}</p>` : ''}
@@ -1391,6 +1427,14 @@
           </header>
 
           <main class="padlet-container">
+            ${gift.heroPhotoUrl ? `
+              <section class="gift-section" style="padding-top:12px;">
+                <div class="card" style="max-width:720px;margin:0 auto;padding:12px;text-align:center;">
+                  <img src="${esc(gift.heroPhotoUrl)}" alt="${esc(gift.title)}" style="width:100%;max-height:380px;object-fit:cover;border-radius:14px;" />
+                  ${gift.introMessage ? `<p style="margin:12px 6px 4px;color:var(--text-muted);">${esc(gift.introMessage)}</p>` : ''}
+                </div>
+              </section>
+            ` : ''}
             ${state.lastShareUrl ? `
               <div class="alert alert-success" style="display:flex;align-items:center;justify-content:space-between;gap:10px;flex-wrap:wrap;margin-top:12px;">
                 <span><strong>✓ أُضيفت رسالتك بنجاح!</strong> انسخ الرابط المحدّث وأرسله لصاحب الغرفة أو المجموعة لتظهر لهم رسالتك فورًا.</span>
@@ -1447,6 +1491,7 @@
               <div class="field"><label>رسالتك</label><textarea class="textarea" id="qc-x">${esc(state.comp.text)}</textarea></div>
               <div class="field"><label>صورة (اختياري — ارفع ملفًا أو الصق رابط صورة مباشر)</label>
                 <input type="file" accept="image/*" id="qc-f" />
+                ${state.comp.mediaUrl ? `<div style="margin-top:8px;display:flex;align-items:center;gap:8px;flex-wrap:wrap;"><img src="${esc(state.comp.mediaUrl)}" alt="" style="max-height:130px;border-radius:10px;border:1px solid var(--border);" /><button type="button" class="btn btn-ghost btn-sm" id="qc-img-clear">إزالة</button></div>` : ''}
                 <input class="input" style="margin-top:6px;" dir="ltr" placeholder="https://example.com/photo.jpg" id="qc-url" value="${esc(state.comp.mediaUrl && !state.comp.mediaUrl.startsWith('data:') ? state.comp.mediaUrl : '')}" />
               </div>
               <div class="field"><label>لون البطاقة</label><div class="note-color-dots">${CARD_COLORS.map((c) => `<button type="button" class="note-color-dot dot-${c.id} ${state.comp.cardColor === c.id ? 'selected' : ''}" data-qcc="${c.id}"></button>`).join('')}</div></div>
@@ -1541,9 +1586,10 @@
       appEl.querySelector('#qc-sh')?.addEventListener('change', (e) => { state.comp.showSender = e.target.checked; });
       appEl.querySelectorAll('[data-qcc]').forEach((b) => b.addEventListener('click', () => { state.comp.cardColor = b.getAttribute('data-qcc'); render(); }));
       appEl.querySelector('#qc-f')?.addEventListener('change', async (e) => {
-        try { state.comp.mediaUrl = await readFileAsDataUrl(e.target.files[0]); showToast('تم تجهيز الصورة.', 'success'); }
+        try { state.comp.mediaUrl = await readFileAsDataUrl(e.target.files[0]); showToast('تم تجهيز الصورة.', 'success'); render(); }
         catch (err) { showToast(err.message, 'error'); }
       });
+      appEl.querySelector('#qc-img-clear')?.addEventListener('click', () => { state.comp.mediaUrl = ''; render(); });
       appEl.querySelector('#qc-url')?.addEventListener('input', (e) => { state.comp.mediaUrl = e.target.value.trim(); });
       appEl.querySelector('#qc-go')?.addEventListener('click', async () => {
         if (!state.comp.title.trim() && !state.comp.text.trim() && !state.comp.mediaUrl) {
