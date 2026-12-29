@@ -242,64 +242,171 @@
     return window.location.href.split('#')[0] + '#' + hashPath;
   }
 
-  function utf8ToBase64Url(str) {
-    const bytes = new TextEncoder().encode(str);
+  function bytesToBase64Url(bytes) {
     let bin = '';
     for (let i = 0; i < bytes.length; i++) bin += String.fromCharCode(bytes[i]);
     return btoa(bin).replace(/\+/g, '-').replace(/\//g, '_').replace(/=+$/, '');
   }
 
-  function base64UrlToUtf8(b64u) {
+  function base64UrlToBytes(b64u) {
     let b64 = String(b64u || '').replace(/-/g, '+').replace(/_/g, '/');
     while (b64.length % 4) b64 += '=';
     const bin = atob(b64);
     const bytes = new Uint8Array(bin.length);
     for (let i = 0; i < bin.length; i++) bytes[i] = bin.charCodeAt(i);
-    return new TextDecoder().decode(bytes);
+    return bytes;
+  }
+
+  function utf8ToBase64Url(str) {
+    return bytesToBase64Url(new TextEncoder().encode(str));
+  }
+
+  function base64UrlToUtf8(b64u) {
+    return new TextDecoder().decode(base64UrlToBytes(b64u));
+  }
+
+  function compactGift(gift) {
+    let strippedMedia = false;
+    const c = {};
+    c.s = gift.slug;
+    if (gift.contribToken) c.ct = gift.contribToken;
+    c.rn = gift.recipientName;
+    if (gift.occasion) c.oc = gift.occasion;
+    if (gift.title) c.t = gift.title;
+    if (gift.introMessage) c.im = gift.introMessage;
+    if (gift.closingMessage) c.cm = gift.closingMessage;
+    if (gift.updatedAt) c.u = gift.updatedAt;
+    if (gift.theme) {
+      let wu = gift.theme.wallpaperUrl || '';
+      let wp = gift.theme.wallpaper || 'dots';
+      if (wu.startsWith('data:') && wu.length > 4000) { wu = ''; if (wp === 'custom') wp = 'dots'; strippedMedia = true; }
+      c.th = [gift.theme.template || 'warm', gift.theme.accentColor || '#c45c4b', gift.theme.fontFamily || 'Cairo', gift.theme.layout || 'wall', wp];
+      if (wu) c.th.push(wu);
+    }
+    if (gift.music && gift.music.enabled && gift.music.url) {
+      c.mu = [gift.music.url, gift.music.title || ''];
+    }
+    if (gift.branches && gift.branches.enabled) {
+      c.br = [
+        gift.branches.prompt || '',
+        (gift.branches.options || []).map((o) => {
+          let mu = o.mediaUrl || '';
+          let mt = o.mediaType || '';
+          if (mu.startsWith('data:') && mu.length > 4000) { mu = ''; mt = ''; strippedMedia = true; }
+          const arr = [o.id || '', o.label || '', o.subtitle || '', o.contentTitle || '', o.contentText || ''];
+          if (mu) { arr.push(mt, mu); }
+          return arr;
+        }),
+      ];
+    }
+    if (gift.secretMessage && gift.secretMessage.enabled) {
+      const sm = gift.secretMessage;
+      c.sm = [sm.question || '', sm.hint || '', sm.answer || '', sm.message || ''];
+    }
+    c.m = (gift.memories || [])
+      .filter((m) => m.visibility !== 'deleted')
+      .map((m) => {
+        let mu = m.mediaUrl || '';
+        if (mu.startsWith('data:') && mu.length > 4000) { mu = ''; strippedMedia = true; }
+        return [
+          m.id || ('m_' + makeToken(3)),
+          m.type === 'photo' ? 'p' : m.type === 'video' ? 'v' : 't',
+          m.title || '',
+          m.text || '',
+          mu,
+          m.senderName || '',
+          m.showSender ? 1 : 0,
+          m.cardColor || 'butter',
+          m.date || '',
+        ];
+      });
+    return { compact: c, strippedMedia };
+  }
+
+  function expandCompactGift(obj) {
+    if (!obj || typeof obj !== 'object') return null;
+    if (obj.slug) return obj; // legacy full object
+    if (!obj.s) return null;
+    const th = obj.th || [];
+    return {
+      slug: obj.s,
+      contribToken: obj.ct || '',
+      status: 'published',
+      recipientName: obj.rn || '',
+      occasion: obj.oc || 'عيد ميلاد',
+      title: obj.t || ('إهداء خاص إلى ' + (obj.rn || '')),
+      introMessage: obj.im || '',
+      closingMessage: obj.cm || '',
+      updatedAt: obj.u || new Date().toISOString(),
+      theme: {
+        template: th[0] || 'warm',
+        accentColor: th[1] || '#c45c4b',
+        fontFamily: th[2] || 'Cairo',
+        layout: th[3] || 'wall',
+        wallpaper: th[4] || 'dots',
+        wallpaperUrl: th[5] || '',
+      },
+      music: obj.mu ? { enabled: true, url: obj.mu[0], title: obj.mu[1] || '' } : { enabled: false, url: '', title: '' },
+      branches: obj.br ? {
+        enabled: true,
+        prompt: obj.br[0] || '',
+        options: (obj.br[1] || []).map((o) => ({
+          id: o[0] || '', label: o[1] || '', subtitle: o[2] || '', contentTitle: o[3] || '', contentText: o[4] || '',
+          mediaType: o[5] || '', mediaUrl: o[6] || '',
+        })),
+      } : { enabled: false, prompt: '', options: [] },
+      secretMessage: obj.sm ? {
+        enabled: true, question: obj.sm[0] || '', hint: obj.sm[1] || '', answer: obj.sm[2] || '', message: obj.sm[3] || '', allowSkip: true,
+      } : { enabled: false, question: '', hint: '', answer: '', message: '', allowSkip: true },
+      memories: (obj.m || []).map((m) => ({
+        id: m[0],
+        type: m[1] === 'p' ? 'photo' : m[1] === 'v' ? 'video' : 'text',
+        title: m[2] || '',
+        text: m[3] || '',
+        mediaUrl: m[4] || '',
+        senderName: m[5] || '',
+        showSender: m[6] === 1,
+        cardColor: m[7] || 'butter',
+        date: m[8] || '',
+        visibility: 'visible',
+      })),
+    };
   }
 
   function buildShareablePayload(gift) {
-    let strippedMedia = false;
-    const clone = JSON.parse(JSON.stringify(gift));
-    // Never leak admin token inside recipient share link
-    delete clone.adminToken;
-    // Strip large inline base64 data URLs so the share link stays usable across browsers/WhatsApp
-    if (clone.theme && typeof clone.theme.wallpaperUrl === 'string' && clone.theme.wallpaperUrl.startsWith('data:') && clone.theme.wallpaperUrl.length > 4000) {
-      clone.theme.wallpaperUrl = '';
-      if (clone.theme.wallpaper === 'custom') clone.theme.wallpaper = 'dots';
-      strippedMedia = true;
-    }
-    if (Array.isArray(clone.memories)) {
-      clone.memories = clone.memories
-        .filter((m) => m.visibility !== 'deleted')
-        .map((m) => {
-          if (typeof m.mediaUrl === 'string' && m.mediaUrl.startsWith('data:') && m.mediaUrl.length > 4000) {
-            strippedMedia = true;
-            return { ...m, mediaUrl: '' };
-          }
-          return m;
-        });
-    }
-    if (clone.branches && Array.isArray(clone.branches.options)) {
-      clone.branches.options = clone.branches.options.map((o) => {
-        if (typeof o.mediaUrl === 'string' && o.mediaUrl.startsWith('data:') && o.mediaUrl.length > 4000) {
-          strippedMedia = true;
-          return { ...o, mediaUrl: '', mediaType: '' };
-        }
-        return o;
-      });
-    }
+    const { compact, strippedMedia } = compactGift(gift);
     return {
-      encoded: utf8ToBase64Url(JSON.stringify(clone)),
+      encoded: utf8ToBase64Url(JSON.stringify(compact)),
       strippedMedia,
     };
   }
 
-  function decodeSharedGift(encoded) {
+  async function buildShortEncodedGift(gift) {
+    const { compact, strippedMedia } = compactGift(gift);
+    const jsonStr = JSON.stringify(compact);
+    if (typeof CompressionStream !== 'undefined') {
+      try {
+        const stream = new Blob([jsonStr]).stream().pipeThrough(new CompressionStream('deflate-raw'));
+        const buf = new Uint8Array(await new Response(stream).arrayBuffer());
+        return { encoded: 'z.' + bytesToBase64Url(buf), strippedMedia };
+      } catch {
+        // fallback below
+      }
+    }
+    return { encoded: utf8ToBase64Url(jsonStr), strippedMedia };
+  }
+
+  async function decodeSharedGift(encoded) {
     try {
-      const obj = JSON.parse(base64UrlToUtf8(encoded));
-      if (!obj || typeof obj !== 'object' || !obj.slug) return null;
-      return obj;
+      let jsonStr;
+      if (encoded.startsWith('z.') && typeof DecompressionStream !== 'undefined') {
+        const rawBytes = base64UrlToBytes(encoded.slice(2));
+        const stream = new Blob([rawBytes]).stream().pipeThrough(new DecompressionStream('deflate-raw'));
+        jsonStr = await new Response(stream).text();
+      } else {
+        jsonStr = base64UrlToUtf8(encoded);
+      }
+      return expandCompactGift(JSON.parse(jsonStr));
     } catch {
       return null;
     }
@@ -843,8 +950,8 @@
               رابط المستلم يحتوي على بيانات الغرفة كاملة — يفتح مباشرة عند أي شخص تشاركه معه من أي جهاز!
             </div>
           `}
-          <div class="field"><label>رابط المستلم / الغرفة (شاركه مع أي شخص)</label><div class="link-box"><span class="link-url">${esc(rUrl)}</span><button type="button" class="btn btn-secondary btn-sm" data-copy="${esc(rUrl)}">نسخ</button><a class="btn btn-primary btn-sm" href="#/gift/${esc(g.slug)}" data-nav="/gift/${esc(g.slug)}">فتح</a></div></div>
-          <div class="field"><label>رابط المساهمة</label><div class="link-box"><span class="link-url">${esc(cUrl)}</span><button type="button" class="btn btn-secondary btn-sm" data-copy="${esc(cUrl)}">نسخ</button><a class="btn btn-secondary btn-sm" href="#/contribute/${esc(g.contribToken)}" data-nav="/contribute/${esc(g.contribToken)}">فتح</a></div></div>
+          <div class="field"><label>رابط المستلم / الغرفة (مضغوط ومختصر)</label><div class="link-box"><span class="link-url">${esc(baseHashUrl('/gift/' + g.slug))}</span><button type="button" class="btn btn-primary btn-sm" id="copy-short-gift-btn">⚡ نسخ الرابط المختصر</button><a class="btn btn-secondary btn-sm" href="#/gift/${esc(g.slug)}" data-nav="/gift/${esc(g.slug)}">فتح</a></div></div>
+          <div class="field"><label>رابط المساهمة (مضغوط ومختصر)</label><div class="link-box"><span class="link-url">${esc(baseHashUrl('/contribute/' + g.contribToken))}</span><button type="button" class="btn btn-secondary btn-sm" id="copy-short-contrib-btn">⚡ نسخ مختصر</button><a class="btn btn-secondary btn-sm" href="#/contribute/${esc(g.contribToken)}" data-nav="/contribute/${esc(g.contribToken)}">فتح</a></div></div>
           <div class="field"><label>رابط الإدارة الخاص (سري — على جهازك)</label><div class="link-box"><span class="link-url">${esc(mUrl)}</span><button type="button" class="btn btn-secondary btn-sm" data-copy="${esc(mUrl)}">نسخ</button></div></div>
           <div style="display:flex;gap:8px;flex-wrap:wrap;margin-top:14px;">
             <button type="button" class="btn btn-secondary btn-sm" id="export-gift-btn">⬇ تصدير ملف الغرفة (JSON)</button>
@@ -964,6 +1071,16 @@
       appEl.querySelector('#sec-h')?.addEventListener('input', (e) => { state.gift.secretMessage.hint = e.target.value; });
       appEl.querySelector('#sec-m')?.addEventListener('input', (e) => { state.gift.secretMessage.message = e.target.value; });
 
+      appEl.querySelector('#copy-short-gift-btn')?.addEventListener('click', async () => {
+        const sp = await buildShortEncodedGift(state.gift);
+        copyText(baseHashUrl('/gift/' + state.gift.slug + '?d=' + sp.encoded));
+        showToast('تم نسخ الرابط المضغوط المختصر!', 'success');
+      });
+      appEl.querySelector('#copy-short-contrib-btn')?.addEventListener('click', async () => {
+        const sp = await buildShortEncodedGift(state.gift);
+        copyText(baseHashUrl('/contribute/' + state.gift.contribToken + '?d=' + sp.encoded));
+        showToast('تم نسخ رابط المساهمة المضغوط المختصر!', 'success');
+      });
       appEl.querySelector('#export-gift-btn')?.addEventListener('click', () => {
         const blob = new Blob([JSON.stringify(state.gift, null, 2)], { type: 'application/json' });
         const a = document.createElement('a');
@@ -1003,13 +1120,13 @@
     };
   }
 
-  function renderRecipient(slug, presentParam, sharedData) {
+  async function renderRecipient(slug, presentParam, sharedData) {
     const cfg = getSiteConfig();
     const allGifts = getGifts();
     let existingIdx = allGifts.findIndex((g) => g.slug === slug);
     let gift = existingIdx >= 0 ? allGifts[existingIdx] : null;
     if (sharedData) {
-      const decoded = decodeSharedGift(sharedData);
+      const decoded = await decodeSharedGift(sharedData);
       if (decoded) {
         if (gift) {
           gift = mergeIncomingGift(gift, decoded);
@@ -1259,14 +1376,14 @@
       });
 
       appEl.querySelector('#open-pres')?.addEventListener('click', () => { state.presentOpen = true; state.presentIndex = 0; render(); });
-      appEl.querySelector('#share-room-btn')?.addEventListener('click', () => {
-        const sp = buildShareablePayload(gift);
+      appEl.querySelector('#share-room-btn')?.addEventListener('click', async () => {
+        const sp = await buildShortEncodedGift(gift);
         const shareUrl = baseHashUrl('/gift/' + gift.slug + '?d=' + sp.encoded);
         copyText(shareUrl);
         if (sp.strippedMedia) {
-          showToast('تم نسخ الرابط (الصور المحلية الكبيرة لم تُضمّن — استخدم روابط https:// أو التصدير).', 'info');
+          showToast('تم نسخ الرابط المضغوط (الصور المحلية الكبيرة لم تُضمّن — استخدم روابط https:// أو التصدير).', 'info');
         } else {
-          showToast('تم نسخ رابط الغرفة شاملًا جميع الرسائل الحالية!', 'success');
+          showToast('تم نسخ الرابط المختصر شاملًا جميع الرسائل الحالية!', 'success');
         }
       });
       appEl.querySelectorAll('[data-copy]').forEach((b) => b.addEventListener('click', () => copyText(b.getAttribute('data-copy'))));
@@ -1287,7 +1404,7 @@
         catch (err) { showToast(err.message, 'error'); }
       });
       appEl.querySelector('#qc-url')?.addEventListener('input', (e) => { state.comp.mediaUrl = e.target.value.trim(); });
-      appEl.querySelector('#qc-go')?.addEventListener('click', () => {
+      appEl.querySelector('#qc-go')?.addEventListener('click', async () => {
         if (!state.comp.title.trim() && !state.comp.text.trim() && !state.comp.mediaUrl) {
           showToast('أضف نصًا أو صورة أولًا.', 'error');
           return;
@@ -1298,11 +1415,11 @@
         const idx = all.findIndex((x) => x.slug === gift.slug);
         if (idx >= 0) { all[idx] = gift; saveGifts(all); }
         else { all.unshift(gift); saveGifts(all); }
-        const sp = buildShareablePayload(gift);
+        const sp = await buildShortEncodedGift(gift);
         state.lastShareUrl = baseHashUrl('/gift/' + gift.slug + '?d=' + sp.encoded);
         state.compOpen = false;
         state.comp = { type: 'photo', title: '', text: '', mediaUrl: '', senderName: state.comp.senderName, showSender: state.comp.showSender, cardColor: 'butter' };
-        showToast('تمت إضافة بطاقتك! انسخ الرابط المحدّث لمشاركتها.', 'success');
+        showToast('تمت إضافة بطاقتك! انسخ الرابط المختصر لمشاركتها.', 'success');
         render();
       });
     }
@@ -1310,10 +1427,10 @@
   }
 
   // ========== 5. CONTRIBUTOR VIEW ==========
-  function renderContributor(token, sharedData) {
+  async function renderContributor(token, sharedData) {
     let gift = getGifts().find((g) => g.contribToken === token);
     if (!gift && sharedData) {
-      const decoded = decodeSharedGift(sharedData);
+      const decoded = await decodeSharedGift(sharedData);
       if (decoded) {
         gift = decoded;
         const all = getGifts();
