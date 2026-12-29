@@ -502,9 +502,15 @@
           canvas.width = w;
           canvas.height = h;
           const ctx = canvas.getContext('2d');
+          ctx.clearRect(0, 0, w, h);
           ctx.drawImage(img, 0, 0, w, h);
           try {
-            const dataUrl = canvas.toDataURL('image/jpeg', quality);
+            // Preserve transparency for PNG and WebP images!
+            const isTransparentType = file.type === 'image/png' || file.type === 'image/webp';
+            const outMime = isTransparentType ? (file.type === 'image/webp' ? 'image/webp' : 'image/png') : 'image/jpeg';
+            const dataUrl = outMime === 'image/png'
+              ? canvas.toDataURL('image/png')
+              : canvas.toDataURL(outMime, quality);
             resolve(dataUrl);
           } catch {
             resolve(reader.result);
@@ -1938,7 +1944,7 @@
       fxPopoverOpen: false,
       ytPaused: false,
       activeCardMusic: null,
-      comp: { type: 'photo', title: '', text: '', mediaUrl: '', senderName: '', showSender: true, cardColor: 'butter' },
+      comp: { type: 'photo', title: '', text: '', mediaUrl: '', mediaUrls: [], senderName: '', showSender: true, cardColor: 'butter' },
     };
 
     const roomMusicInfo = gift.music && gift.music.enabled ? parseMusicSource(gift.music.url) : { type: 'none' };
@@ -2027,7 +2033,18 @@
               ${canDelete ? `<button type="button" class="btn btn-ghost btn-sm" data-del-card="${esc(m.id)}" title="حذف الرسالة" style="min-height:28px;padding:2px 8px;color:var(--danger);">🗑️</button>` : ''}
             </div>
           </div>
-          ${m.mediaUrl && m.type === 'photo' ? `<div style="padding:4px 12px 0;"><img class="memory-media" loading="lazy" decoding="async" src="${esc(m.mediaUrl)}" alt="${esc(m.title || '')}" style="border-radius:12px;" /></div>` : ''}
+          ${(() => {
+            const photos = Array.isArray(m.mediaUrls) && m.mediaUrls.length
+              ? m.mediaUrls.filter(Boolean)
+              : (m.mediaUrl && m.type === 'photo' ? [m.mediaUrl] : []);
+            if (!photos.length) return '';
+            if (photos.length === 1) {
+              return `<div style="padding:4px 12px 0;"><img class="memory-media" loading="lazy" decoding="async" src="${esc(photos[0])}" alt="${esc(m.title || '')}" style="border-radius:12px;background:transparent;" /></div>`;
+            }
+            return `<div style="padding:4px 12px 0;display:grid;grid-template-columns:repeat(2,minmax(0,1fr));gap:6px;">
+              ${photos.map((src) => `<img loading="lazy" decoding="async" src="${esc(src)}" alt="${esc(m.title || '')}" style="width:100%;height:160px;object-fit:cover;border-radius:10px;background:transparent;" />`).join('')}
+            </div>`;
+          })()}
           ${m.mediaUrl && m.type === 'video' ? `<div style="padding:4px 12px 0;"><video class="memory-media" controls src="${esc(m.mediaUrl)}" style="border-radius:12px;background:#000;"></video></div>` : ''}
           <div class="memory-body" style="padding:14px 16px 16px;">
             ${m.title ? `<h3 class="memory-title">${esc(m.title)}</h3>` : ''}
@@ -2227,10 +2244,22 @@
               <div class="modal-header"><h3>📌 أضف بطاقة للحائط</h3><button type="button" class="btn btn-ghost btn-sm" id="comp-close">✕</button></div>
               <div class="field"><label>العنوان</label><input class="input" id="qc-t" value="${esc(state.comp.title)}" /></div>
               <div class="field"><label>رسالتك</label><textarea class="textarea" id="qc-x">${esc(state.comp.text)}</textarea></div>
-              <div class="field"><label>صورة (اختياري — ارفع ملفًا أو الصق رابط صورة مباشر)</label>
-                <input type="file" accept="image/*" id="qc-f" />
-                ${state.comp.mediaUrl ? `<div style="margin-top:8px;display:flex;align-items:center;gap:8px;flex-wrap:wrap;"><img src="${esc(state.comp.mediaUrl)}" alt="" style="max-height:130px;border-radius:10px;border:1px solid var(--border);" /><button type="button" class="btn btn-ghost btn-sm" id="qc-img-clear">إزالة</button></div>` : ''}
-                <input class="input" style="margin-top:6px;" dir="ltr" placeholder="https://example.com/photo.jpg" id="qc-url" value="${esc(state.comp.mediaUrl && !state.comp.mediaUrl.startsWith('data:') ? state.comp.mediaUrl : '')}" />
+              <div class="field"><label>صور (يمكنك اختيار أكثر من صورة — يدعم PNG الشفاف)</label>
+                <input type="file" accept="image/*" multiple id="qc-f" />
+                ${(state.comp.mediaUrls && state.comp.mediaUrls.length) ? `
+                  <div style="margin-top:8px;display:grid;grid-template-columns:repeat(auto-fill,minmax(88px,1fr));gap:8px;">
+                    ${state.comp.mediaUrls.map((src, i) => `
+                      <div style="position:relative;border:1px solid var(--border);border-radius:10px;overflow:hidden;background:repeating-conic-gradient(#eee 0% 25%,#fff 0% 50%) 50%/12px 12px;">
+                        <img src="${esc(src)}" alt="" style="width:100%;height:84px;object-fit:contain;display:block;" />
+                        <button type="button" data-qc-rm="${i}" aria-label="إزالة" style="position:absolute;top:2px;left:2px;width:22px;height:22px;border-radius:50%;border:none;background:rgba(0,0,0,0.68);color:#fff;font-size:0.72rem;cursor:pointer;line-height:1;">✕</button>
+                      </div>
+                    `).join('')}
+                  </div>
+                ` : ''}
+                <div style="display:flex;gap:6px;margin-top:8px;">
+                  <input class="input" dir="ltr" placeholder="أو رابط صورة مباشر https://..." id="qc-url" />
+                  <button type="button" class="btn btn-secondary btn-sm" id="qc-add-url">+ إضافة</button>
+                </div>
               </div>
               <div class="field"><label>لون البطاقة</label><div class="note-color-dots">${CARD_COLORS.map((c) => `<button type="button" class="note-color-dot dot-${c.id} ${state.comp.cardColor === c.id ? 'selected' : ''}" data-qcc="${c.id}"></button>`).join('')}</div></div>
               <div class="grid-2" style="align-items:end;">
@@ -2253,7 +2282,16 @@
               <div class="present-stage">
                 <button type="button" class="present-nav-btn present-prev" id="pres-prev" ${sIdx === 0 ? 'disabled' : ''}>→</button>
                 <article class="present-slide note-color-${esc(sl.cardColor || 'white')}">
-                  ${sl.mediaUrl && sl.type === 'photo' ? `<img class="present-slide-media" src="${esc(sl.mediaUrl)}" />` : ''}
+                  ${(() => {
+                    const photos = Array.isArray(sl.mediaUrls) && sl.mediaUrls.length
+                      ? sl.mediaUrls.filter(Boolean)
+                      : (sl.mediaUrl && sl.type === 'photo' ? [sl.mediaUrl] : []);
+                    if (!photos.length) return '';
+                    if (photos.length === 1) return `<img class="present-slide-media" src="${esc(photos[0])}" style="background:transparent;" />`;
+                    return `<div style="display:grid;grid-template-columns:repeat(auto-fit,minmax(160px,1fr));gap:10px;margin:0 auto 16px;max-width:720px;">
+                      ${photos.map((src) => `<img src="${esc(src)}" style="width:100%;max-height:34vh;object-fit:contain;border-radius:12px;background:transparent;" />`).join('')}
+                    </div>`;
+                  })()}
                   ${sl.mediaUrl && sl.type === 'video' ? `<video class="present-slide-media" controls src="${esc(sl.mediaUrl)}" style="background:#000;"></video>` : ''}
                   ${sl.title ? `<h2>${esc(sl.title)}</h2>` : ''}
                   ${sl.text ? `<p>${esc(sl.text)}</p>` : ''}
@@ -2414,24 +2452,50 @@
       appEl.querySelector('#qc-sh')?.addEventListener('change', (e) => { state.comp.showSender = e.target.checked; });
       appEl.querySelectorAll('[data-qcc]').forEach((b) => b.addEventListener('click', () => { state.comp.cardColor = b.getAttribute('data-qcc'); render(); }));
       appEl.querySelector('#qc-f')?.addEventListener('change', async (e) => {
-        try { state.comp.mediaUrl = await readFileAsDataUrl(e.target.files[0]); showToast('تم تجهيز الصورة.', 'success'); render(); }
-        catch (err) { showToast(err.message, 'error'); }
+        const files = Array.from(e.target.files || []);
+        if (!files.length) return;
+        if (!Array.isArray(state.comp.mediaUrls)) state.comp.mediaUrls = [];
+        try {
+          for (const f of files.slice(0, 8)) {
+            const url = await readFileAsDataUrl(f);
+            state.comp.mediaUrls.push(url);
+          }
+          state.comp.mediaUrl = state.comp.mediaUrls[0] || '';
+          showToast(files.length > 1 ? `تم تجهيز ${Math.min(files.length, 8)} صور!` : 'تم تجهيز الصورة!', 'success');
+          render();
+        } catch (err) { showToast(err.message, 'error'); }
       });
-      appEl.querySelector('#qc-img-clear')?.addEventListener('click', () => { state.comp.mediaUrl = ''; render(); });
-      appEl.querySelector('#qc-url')?.addEventListener('input', (e) => { state.comp.mediaUrl = e.target.value.trim(); });
+      appEl.querySelectorAll('[data-qc-rm]').forEach((b) => b.addEventListener('click', () => {
+        const i = Number(b.getAttribute('data-qc-rm'));
+        state.comp.mediaUrls.splice(i, 1);
+        state.comp.mediaUrl = state.comp.mediaUrls[0] || '';
+        render();
+      }));
+      appEl.querySelector('#qc-add-url')?.addEventListener('click', () => {
+        const inp = appEl.querySelector('#qc-url');
+        const val = String(inp?.value || '').trim();
+        if (!val) return;
+        if (!Array.isArray(state.comp.mediaUrls)) state.comp.mediaUrls = [];
+        state.comp.mediaUrls.push(val);
+        state.comp.mediaUrl = state.comp.mediaUrls[0] || '';
+        render();
+      });
       appEl.querySelector('#qc-go')?.addEventListener('click', async () => {
-        if (!state.comp.title.trim() && !state.comp.text.trim() && !state.comp.mediaUrl) {
-          showToast('أضف نصًا أو صورة أولًا.', 'error');
+        const urls = Array.isArray(state.comp.mediaUrls) ? state.comp.mediaUrls.filter(Boolean) : [];
+        if (state.comp.mediaUrl && !urls.includes(state.comp.mediaUrl)) urls.unshift(state.comp.mediaUrl);
+        if (!state.comp.title.trim() && !state.comp.text.trim() && !urls.length) {
+          showToast('أضف نصًا أو صورة واحدة على الأقل.', 'error');
           return;
         }
         const curUser = getCurrentUser();
         const newMem = {
           id: 'mem_' + makeToken(5),
           authorId: getCurrentAuthorId(),
-          type: state.comp.mediaUrl ? 'photo' : 'text',
+          type: urls.length ? 'photo' : 'text',
           title: state.comp.title,
           text: state.comp.text,
-          mediaUrl: state.comp.mediaUrl,
+          mediaUrl: urls[0] || '',
+          mediaUrls: urls,
           senderName: state.comp.senderName || (curUser ? curUser.username : ''),
           showSender: state.comp.showSender,
           cardColor: state.comp.cardColor,
@@ -2457,7 +2521,7 @@
         }
         state.lastShareUrl = baseHashUrl('/gift/' + gift.slug);
         state.compOpen = false;
-        state.comp = { type: 'photo', title: '', text: '', mediaUrl: '', senderName: state.comp.senderName, showSender: state.comp.showSender, cardColor: 'butter' };
+        state.comp = { type: 'photo', title: '', text: '', mediaUrl: '', mediaUrls: [], senderName: state.comp.senderName, showSender: state.comp.showSender, cardColor: 'butter' };
         render();
       });
     }
