@@ -8,6 +8,103 @@
     adminSecret: 'zekra_static_admin_secret_v1',
   };
 
+  // Supabase cloud backend for ultra-short share links & real-time sync across all devices
+  const SUPABASE_URL = 'https://shdjnqkssxxxpessmoyp.supabase.co';
+  const SUPABASE_KEY = 'sb_publishable_lGcoHu5BxTe1D4PrULIxyA_SGnbjxFT';
+
+  async function sbRpc(fnName, params) {
+    const res = await fetch(SUPABASE_URL + '/rest/v1/rpc/' + fnName, {
+      method: 'POST',
+      headers: {
+        'Content-Type': 'application/json',
+        apikey: SUPABASE_KEY,
+        Authorization: 'Bearer ' + SUPABASE_KEY,
+      },
+      body: JSON.stringify(params || {}),
+    });
+    if (!res.ok) {
+      const txt = await res.text().catch(() => '');
+      throw new Error('Supabase RPC error ' + res.status + ': ' + txt);
+    }
+    return res.json();
+  }
+
+  function rowToGift(row) {
+    if (!row) return null;
+    const d = row.data || {};
+    return {
+      ...d,
+      slug: row.slug,
+      adminToken: row.adminToken || d.adminToken,
+      contribToken: row.contribToken || row.contrib_token || d.contribToken,
+      status: row.status || d.status || 'published',
+      recipientName: row.recipientName || row.recipient_name || d.recipientName || '',
+      occasion: row.occasion || d.occasion || 'عيد ميلاد',
+      title: row.title || d.title || '',
+      createdAt: row.createdAt || row.created_at || d.createdAt,
+      updatedAt: row.updatedAt || row.updated_at || d.updatedAt,
+      memories: Array.isArray(d.memories) ? d.memories : [],
+    };
+  }
+
+  async function sbSaveRoom(gift) {
+    const dataCopy = { ...gift };
+    delete dataCopy.adminToken;
+    const row = await sbRpc('upsert_room_by_admin', {
+      p_slug: gift.slug,
+      p_admin_token: gift.adminToken,
+      p_contrib_token: gift.contribToken,
+      p_status: gift.status || 'published',
+      p_recipient_name: gift.recipientName || '',
+      p_occasion: gift.occasion || 'عيد ميلاد',
+      p_title: gift.title || '',
+      p_data: dataCopy,
+    });
+    return rowToGift(row);
+  }
+
+  async function sbGetRoom(slug) {
+    const row = await sbRpc('get_public_room', { p_slug: slug });
+    return rowToGift(row);
+  }
+
+  async function sbGetRoomByAdmin(adminToken) {
+    const row = await sbRpc('get_room_by_admin', { p_admin_token: adminToken });
+    return rowToGift(row);
+  }
+
+  async function sbAppendMemory(slug, memory) {
+    const row = await sbRpc('append_room_memory', { p_slug: slug, p_memory: memory });
+    return rowToGift(row);
+  }
+
+  async function sbDeleteRoom(adminToken) {
+    return sbRpc('delete_room_by_admin', { p_admin_token: adminToken });
+  }
+
+  async function sbListRooms() {
+    const rows = await sbRpc('list_public_rooms', {});
+    return Array.isArray(rows) ? rows.map(rowToGift).filter(Boolean) : [];
+  }
+
+  async function sbLoadSiteConfig() {
+    try {
+      const remote = await sbRpc('get_public_site_config', {});
+      if (remote && typeof remote === 'object' && Object.keys(remote).length > 0) {
+        const merged = { ...defaultSiteConfig(), ...remote };
+        saveSiteConfig(merged);
+        return merged;
+      }
+    } catch {
+      // fallback to localStorage
+    }
+    return getSiteConfig();
+  }
+
+  async function sbSaveSiteConfig(token, cfg) {
+    return sbRpc('update_site_config_by_admin', { p_token: token, p_config: cfg });
+  }
+
   const DEFAULT_SECRET = 'wmV35z2u1SA7aBhTUi2wMI8uy8KcaRVqy537SFO7mvw';
   const COLOR_SWATCHES = ['#c45c4b', '#8f4f7f', '#2f6f6d', '#3e62a8', '#b87d2e', '#b84266'];
   const EMOJI_CHOICES = ['✦', '🎂', '💛', '📌', '🎉', '🎓', '🌷', '🎁', '💌', '🔐', '🎙️', '🛠️', '📱', '✨', '🌟', '🎈', '📷', '🎬', '🎵', '🫶'];
@@ -564,15 +661,28 @@
   }
 
   // ========== 2. ROOMS VIEW ==========
-  function renderRooms(initialOccasion) {
-    const cfg = getSiteConfig();
+  async function renderRooms(initialOccasion) {
+    const cfg = await sbLoadSiteConfig();
     applyTheme(cfg);
     document.title = cfg.siteName + ' — الغرف والمناسبات';
-    const state = { occasion: initialOccasion || '', query: '' };
+    const state = { occasion: initialOccasion || '', query: '', rooms: getGifts() };
+
+    sbListRooms().then((remoteRooms) => {
+      if (Array.isArray(remoteRooms) && remoteRooms.length >= 0) {
+        const bySlug = new Map();
+        for (const r of remoteRooms) bySlug.set(r.slug, r);
+        for (const l of getGifts()) {
+          if (!bySlug.has(l.slug)) bySlug.set(l.slug, l);
+          else if (l.adminToken) bySlug.get(l.slug).adminToken = l.adminToken;
+        }
+        state.rooms = Array.from(bySlug.values());
+        render();
+      }
+    }).catch(() => {});
 
     function render() {
       const cats = (cfg.categories || []).filter((c) => c.visible !== false);
-      const rooms = getGifts()
+      const rooms = state.rooms
         .filter((g) => g.status === 'published')
         .filter((g) => !state.occasion || g.occasion === state.occasion)
         .filter((g) => {
@@ -740,7 +850,7 @@
       isSaved: Boolean(existing),
     };
 
-    function save() {
+    async function save() {
       const g = state.gift;
       if (!g.recipientName.trim()) {
         showToast('يرجى كتابة اسم المستلم أولًا.', 'error');
@@ -754,12 +864,17 @@
       const idx = all.findIndex((x) => x.adminToken === g.adminToken);
       if (idx >= 0) all[idx] = g;
       else all.unshift(g);
-      if (saveGifts(all)) {
-        state.isSaved = true;
-        showToast('تم الحفظ بنجاح!', 'success');
-        if (!adminToken) navigate('/manage/' + g.adminToken);
-        else render();
+      saveGifts(all);
+      state.isSaved = true;
+      try {
+        await sbSaveRoom(g);
+        showToast('تم الحفظ في السحابة بنجاح! رابط المشاركة القصير جاهز الآن.', 'success');
+      } catch (err) {
+        console.warn('Supabase save failed:', err);
+        showToast('تم الحفظ محليًا فقط (تعذر الاتصال بقاعدة البيانات).', 'error');
       }
+      if (!adminToken) navigate('/manage/' + g.adminToken);
+      else render();
     }
 
     function renderTab() {
@@ -934,25 +1049,17 @@
       if (!state.isSaved) {
         return `<div class="card" style="text-align:center;"><h3>احفظ الإهداء للحصول على الروابط</h3><button type="button" class="btn btn-primary btn-lg" id="save-now-btn">نشر الإهداء الآن</button></div>`;
       }
-      const sharePayload = buildShareablePayload(g);
-      const rUrl = baseHashUrl('/gift/' + g.slug + '?d=' + sharePayload.encoded);
-      const cUrl = baseHashUrl('/contribute/' + g.contribToken + '?d=' + sharePayload.encoded);
+      const rUrl = baseHashUrl('/gift/' + g.slug);
+      const cUrl = baseHashUrl('/contribute/' + g.contribToken);
       const mUrl = baseHashUrl('/manage/' + g.adminToken);
       return `
         <div class="card">
-          <h3 style="margin-top:0;">روابط الإهداء (تعمل على أي جهاز!)</h3>
-          ${sharePayload.strippedMedia ? `
-            <div class="alert alert-warning" style="margin-bottom:12px;">
-              <strong>ملاحظة:</strong> هذا الإهداء يحتوي على صور/فيديو مرفوعة محليًا كبيرة الحجم، لذلك تم استثناؤها من الرابط المختصر. لتظهر الصور لأي شخص عبر الرابط استخدم <strong>رابط صورة مباشر (https://...)</strong> أو اضغط <strong>«تصدير ملف الغرفة»</strong> وأرسله له.
-            </div>
-          ` : `
-            <div class="alert alert-success" style="margin-bottom:12px;">
-              رابط المستلم يحتوي على بيانات الغرفة كاملة — يفتح مباشرة عند أي شخص تشاركه معه من أي جهاز!
-            </div>
-          `}
-          <div class="field"><label>رابط المستلم / الغرفة (مضغوط ومختصر)</label><div class="link-box"><span class="link-url">${esc(baseHashUrl('/gift/' + g.slug))}</span><button type="button" class="btn btn-primary btn-sm" id="copy-short-gift-btn">⚡ نسخ الرابط المختصر</button><a class="btn btn-secondary btn-sm" href="#/gift/${esc(g.slug)}" data-nav="/gift/${esc(g.slug)}">فتح</a></div></div>
-          <div class="field"><label>رابط المساهمة (مضغوط ومختصر)</label><div class="link-box"><span class="link-url">${esc(baseHashUrl('/contribute/' + g.contribToken))}</span><button type="button" class="btn btn-secondary btn-sm" id="copy-short-contrib-btn">⚡ نسخ مختصر</button><a class="btn btn-secondary btn-sm" href="#/contribute/${esc(g.contribToken)}" data-nav="/contribute/${esc(g.contribToken)}">فتح</a></div></div>
-          <div class="field"><label>رابط الإدارة الخاص (سري — على جهازك)</label><div class="link-box"><span class="link-url">${esc(mUrl)}</span><button type="button" class="btn btn-secondary btn-sm" data-copy="${esc(mUrl)}">نسخ</button></div></div>
+          <h3 style="margin-top:0;">روابط الإهداء القصيرة (تعمل على أي جهاز فورًا!)</h3>
+          <div class="alert alert-success" style="margin-bottom:12px;">
+            تم حفظ الغرفة في السحابة (Supabase)! أي شخص يفتح الرابط القصير أدناه على أي هاتف أو كمبيوتر سيشاهد الغرفة وجميع الرسائل فورًا.
+          </div>
+          <div class="field"><label>رابط المستلم / الغرفة (قصير ومباشر)</label><div class="link-box"><span class="link-url">${esc(rUrl)}</span><button type="button" class="btn btn-primary btn-sm" data-copy="${esc(rUrl)}">نسخ الرابط</button><a class="btn btn-secondary btn-sm" href="#/gift/${esc(g.slug)}" data-nav="/gift/${esc(g.slug)}">فتح</a></div></div>
+          <div class="field"><label>رابط الإدارة الخاص (سري — احتفظ به لتعديل الغرفة)</label><div class="link-box"><span class="link-url">${esc(mUrl)}</span><button type="button" class="btn btn-secondary btn-sm" data-copy="${esc(mUrl)}">نسخ</button></div></div>
           <div style="display:flex;gap:8px;flex-wrap:wrap;margin-top:14px;">
             <button type="button" class="btn btn-secondary btn-sm" id="export-gift-btn">⬇ تصدير ملف الغرفة (JSON)</button>
             <button type="button" class="btn btn-danger btn-sm" id="del-gift-btn">حذف الإهداء نهائيًا</button>
@@ -1090,9 +1197,10 @@
         setTimeout(() => URL.revokeObjectURL(a.href), 1500);
         showToast('تم تصدير ملف الغرفة.', 'success');
       });
-      appEl.querySelector('#del-gift-btn')?.addEventListener('click', () => {
+      appEl.querySelector('#del-gift-btn')?.addEventListener('click', async () => {
         if (!confirm('هل أنت متأكد من حذف الإهداء نهائيًا؟')) return;
         saveGifts(getGifts().filter((x) => x.adminToken !== state.gift.adminToken));
+        try { await sbDeleteRoom(state.gift.adminToken); } catch {}
         showToast('تم حذف الإهداء.', 'success');
         navigate('/rooms');
       });
@@ -1121,16 +1229,27 @@
   }
 
   async function renderRecipient(slug, presentParam, sharedData) {
-    const cfg = getSiteConfig();
+    const cfg = await sbLoadSiteConfig();
     const allGifts = getGifts();
     let existingIdx = allGifts.findIndex((g) => g.slug === slug);
     let gift = existingIdx >= 0 ? allGifts[existingIdx] : null;
+    try {
+      const remoteGift = await sbGetRoom(slug);
+      if (remoteGift) {
+        gift = gift ? mergeIncomingGift(gift, remoteGift) : remoteGift;
+        if (existingIdx >= 0) allGifts[existingIdx] = gift;
+        else { allGifts.unshift(gift); existingIdx = 0; }
+        saveGifts(allGifts);
+      }
+    } catch {
+      // fallback to local/sharedData below
+    }
     if (sharedData) {
       const decoded = await decodeSharedGift(sharedData);
       if (decoded) {
         if (gift) {
           gift = mergeIncomingGift(gift, decoded);
-          allGifts[existingIdx] = gift;
+          if (existingIdx >= 0) allGifts[existingIdx] = gift;
         } else {
           gift = decoded;
           allGifts.unshift(gift);
@@ -1376,15 +1495,10 @@
       });
 
       appEl.querySelector('#open-pres')?.addEventListener('click', () => { state.presentOpen = true; state.presentIndex = 0; render(); });
-      appEl.querySelector('#share-room-btn')?.addEventListener('click', async () => {
-        const sp = await buildShortEncodedGift(gift);
-        const shareUrl = baseHashUrl('/gift/' + gift.slug + '?d=' + sp.encoded);
+      appEl.querySelector('#share-room-btn')?.addEventListener('click', () => {
+        const shareUrl = baseHashUrl('/gift/' + gift.slug);
         copyText(shareUrl);
-        if (sp.strippedMedia) {
-          showToast('تم نسخ الرابط المضغوط (الصور المحلية الكبيرة لم تُضمّن — استخدم روابط https:// أو التصدير).', 'info');
-        } else {
-          showToast('تم نسخ الرابط المختصر شاملًا جميع الرسائل الحالية!', 'success');
-        }
+        showToast('تم نسخ رابط الغرفة القصير!', 'success');
       });
       appEl.querySelectorAll('[data-copy]').forEach((b) => b.addEventListener('click', () => copyText(b.getAttribute('data-copy'))));
       appEl.querySelector('#pres-close')?.addEventListener('click', () => { stopAuto(); state.presentOpen = false; render(); });
@@ -1409,17 +1523,27 @@
           showToast('أضف نصًا أو صورة أولًا.', 'error');
           return;
         }
-        gift.memories.push({ id: 'mem_' + makeToken(5), type: state.comp.mediaUrl ? 'photo' : 'text', title: state.comp.title, text: state.comp.text, mediaUrl: state.comp.mediaUrl, senderName: state.comp.senderName, showSender: state.comp.showSender, cardColor: state.comp.cardColor, visibility: 'visible', date: new Date().toISOString().slice(0, 10) });
+        const newMem = { id: 'mem_' + makeToken(5), type: state.comp.mediaUrl ? 'photo' : 'text', title: state.comp.title, text: state.comp.text, mediaUrl: state.comp.mediaUrl, senderName: state.comp.senderName, showSender: state.comp.showSender, cardColor: state.comp.cardColor, visibility: 'visible', date: new Date().toISOString().slice(0, 10) };
+        gift.memories.push(newMem);
         gift.updatedAt = new Date().toISOString();
         const all = getGifts();
         const idx = all.findIndex((x) => x.slug === gift.slug);
         if (idx >= 0) { all[idx] = gift; saveGifts(all); }
         else { all.unshift(gift); saveGifts(all); }
-        const sp = await buildShortEncodedGift(gift);
-        state.lastShareUrl = baseHashUrl('/gift/' + gift.slug + '?d=' + sp.encoded);
+        try {
+          const updated = await sbAppendMemory(gift.slug, newMem);
+          if (updated) {
+            gift.memories = updated.memories;
+            const i2 = all.findIndex((x) => x.slug === gift.slug);
+            if (i2 >= 0) { all[i2] = { ...all[i2], memories: updated.memories }; saveGifts(all); }
+          }
+          showToast('تم نشر بطاقتك في السحابة وتظهر الآن للجميع!', 'success');
+        } catch {
+          showToast('تم حفظ بطاقتك محليًا (تحقق من الاتصال بالإنترنت).', 'info');
+        }
+        state.lastShareUrl = baseHashUrl('/gift/' + gift.slug);
         state.compOpen = false;
         state.comp = { type: 'photo', title: '', text: '', mediaUrl: '', senderName: state.comp.senderName, showSender: state.comp.showSender, cardColor: 'butter' };
-        showToast('تمت إضافة بطاقتك! انسخ الرابط المختصر لمشاركتها.', 'success');
         render();
       });
     }
