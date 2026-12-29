@@ -440,7 +440,7 @@
   function brandMark(cfg, size) {
     const s = size || 38;
     if (cfg && cfg.logoUrl) {
-      return `<img src="${esc(cfg.logoUrl)}" alt="" style="width:${s}px;height:${s}px;object-fit:contain;border-radius:11px;border:1px solid var(--border);background:#fff;padding:2px;" />`;
+      return `<img src="${esc(cfg.logoUrl)}" alt="" style="width:${s}px;height:${s}px;object-fit:contain;border-radius:10px;background:transparent;border:none;padding:0;display:block;" />`;
     }
     return `<span class="brand-mark" style="width:${s}px;height:${s}px;border-radius:12px;" aria-hidden="true">${esc((cfg && cfg.logoEmoji) || '✦')}</span>`;
   }
@@ -505,9 +505,9 @@
           ctx.clearRect(0, 0, w, h);
           ctx.drawImage(img, 0, 0, w, h);
           try {
-            // Preserve transparency for PNG and WebP images!
-            const isTransparentType = file.type === 'image/png' || file.type === 'image/webp';
-            const outMime = isTransparentType ? (file.type === 'image/webp' ? 'image/webp' : 'image/png') : 'image/jpeg';
+            // Preserve transparency for PNG and WebP images (check both MIME type and filename extension)
+            const isTransparentType = file.type === 'image/png' || file.type === 'image/webp' || /\.(png|webp)$/i.test(file.name || '');
+            const outMime = isTransparentType ? ((file.type === 'image/webp' || /\.webp$/i.test(file.name || '')) ? 'image/webp' : 'image/png') : 'image/jpeg';
             const dataUrl = outMime === 'image/png'
               ? canvas.toDataURL('image/png')
               : canvas.toDataURL(outMime, quality);
@@ -774,14 +774,40 @@
   }
 
   const FX_SOUND_FILES = {
-    fireworks: './sfx/fireworks.mp3?v=24',
-    confetti: './sfx/confetti.mp3?v=24',
-    poppers: './sfx/poppers.mp3?v=24',
-    applause: './sfx/applause.mp3?v=24',
-    chime: './sfx/chime.mp3?v=24',
+    fireworks: './sfx/fireworks.mp3?v=25',
+    confetti: './sfx/confetti.mp3?v=25',
+    poppers: './sfx/poppers.mp3?v=25',
+    applause: './sfx/applause.mp3?v=25',
+    chime: './sfx/chime.mp3?v=25',
   };
+  const fxBuffers = {};
+  const fxPreloadPromises = {};
   const fxAudioCache = {};
   let activeFxAudio = null;
+  let activeFxBufferSource = null;
+
+  function preloadFxSound(kind) {
+    const src = FX_SOUND_FILES[kind];
+    if (!src || fxBuffers[kind] || fxPreloadPromises[kind]) return fxPreloadPromises[kind];
+    fxPreloadPromises[kind] = fetch(src)
+      .then((res) => (res.ok ? res.arrayBuffer() : null))
+      .then((buf) => {
+        if (!buf) return null;
+        const ctx = getFxAudioCtx();
+        if (!ctx) return null;
+        return ctx.decodeAudioData(buf.slice(0));
+      })
+      .then((decoded) => {
+        if (decoded) fxBuffers[kind] = decoded;
+        return decoded;
+      })
+      .catch(() => null);
+    return fxPreloadPromises[kind];
+  }
+
+  function preloadAllFxSounds() {
+    Object.keys(FX_SOUND_FILES).forEach((k) => preloadFxSound(k));
+  }
 
   function playFxSynthFallback(kind) {
     const ctx = getFxAudioCtx();
@@ -815,11 +841,35 @@
 
   function playFxSound(kind) {
     if (!kind || kind === 'none') return;
+    // Instant zero-latency playback from decoded Web Audio RAM buffer
+    const buf = fxBuffers[kind];
+    if (buf) {
+      try {
+        const ctx = getFxAudioCtx();
+        if (ctx) {
+          if (ctx.state === 'suspended') ctx.resume().catch(() => {});
+          if (activeFxBufferSource) {
+            try { activeFxBufferSource.stop(); } catch {}
+          }
+          const srcNode = ctx.createBufferSource();
+          srcNode.buffer = buf;
+          const gainNode = ctx.createGain();
+          gainNode.gain.value = 0.85;
+          srcNode.connect(gainNode);
+          gainNode.connect(ctx.destination);
+          activeFxBufferSource = srcNode;
+          srcNode.start(0);
+          return;
+        }
+      } catch {}
+    }
     const src = FX_SOUND_FILES[kind];
     if (!src) {
       playFxSynthFallback(kind);
       return;
     }
+    // Kick off decode for next time while falling back immediately to Audio element
+    preloadFxSound(kind);
     try {
       if (!fxAudioCache[kind]) {
         const pre = new Audio(src);
@@ -840,6 +890,9 @@
       playFxSynthFallback(kind);
     }
   }
+
+  // Start preloading SFX immediately so the first click has zero delay
+  setTimeout(preloadAllFxSounds, 150);
 
   let fxCanvas = null;
   let fxParticles = [];
@@ -995,9 +1048,18 @@
     fxRaf = requestAnimationFrame(tick);
   }
 
-  function syncPersistentMusic(musicInfo, paused) {
+  function sendYtCommand(func, args) {
+    const ytFrame = document.getElementById('yt-audio-frame');
+    if (ytFrame && ytFrame.contentWindow) {
+      try {
+        ytFrame.contentWindow.postMessage(JSON.stringify({ event: 'command', func, args: args || [] }), '*');
+      } catch {}
+    }
+  }
+
+  function syncPersistentMusic(musicInfo, paused, volume) {
     let host = document.getElementById('zekra-persistent-music-host');
-    if (!musicInfo || musicInfo.type !== 'youtube' || paused) {
+    if (!musicInfo || musicInfo.type !== 'youtube') {
       if (host) host.remove();
       return;
     }
@@ -1008,10 +1070,21 @@
       document.body.appendChild(host);
     }
     const existing = host.querySelector('#yt-audio-frame');
-    if (existing && existing.getAttribute('data-embed-url') === musicInfo.embedUrl) {
-      return; // Already playing this exact track — do NOT reload or interrupt!
+    if (existing && existing.getAttribute('data-video-id') === (musicInfo.id || musicInfo.embedUrl)) {
+      if (paused) sendYtCommand('pauseVideo', []);
+      else {
+        if (typeof volume === 'number') {
+          sendYtCommand('setVolume', [volume]);
+          sendYtCommand(volume === 0 ? 'mute' : 'unMute', []);
+        }
+        sendYtCommand('playVideo', []);
+      }
+      return;
     }
-    host.innerHTML = `<iframe id="yt-audio-frame" title="audio-only" data-embed-url="${esc(musicInfo.embedUrl)}" style="width:1px;height:1px;border:0;" src="${esc(musicInfo.embedUrl)}" allow="autoplay; encrypted-media"></iframe>`;
+    const loadUrl = paused
+      ? musicInfo.embedUrl.replace('autoplay=1', 'autoplay=0')
+      : musicInfo.embedUrl;
+    host.innerHTML = `<iframe id="yt-audio-frame" title="audio-only" data-video-id="${esc(musicInfo.id || musicInfo.embedUrl)}" data-embed-url="${esc(musicInfo.embedUrl)}" style="width:1px;height:1px;border:0;" src="${esc(loadUrl)}" allow="autoplay; encrypted-media"></iframe>`;
   }
 
   function destroyPersistentMusic() {
@@ -2114,10 +2187,18 @@
             </div>
           </main>
         `;
+        preloadAllFxSounds();
+        const introMusic = parseMusicSource(gift.music?.enabled ? gift.music?.url : '');
+        if (introMusic.type === 'youtube') {
+          syncPersistentMusic(introMusic, true, state.musicVolume);
+        }
         appEl.querySelector('#start-btn')?.addEventListener('click', () => {
           state.started = true;
           if (isPresDefault) { state.presentOpen = true; state.presentIndex = 0; }
           if (bgAudio) { bgAudio.play().catch(() => {}); }
+          if (introMusic.type === 'youtube') {
+            syncPersistentMusic(introMusic, false, state.musicVolume);
+          }
           // Launch configured welcome animation & sound on room entry!
           const fx = gift.effects || {};
           if (fx.onEnterAnimation && fx.onEnterAnimation !== 'none') {
@@ -2348,7 +2429,7 @@
 
       bindNavLinks(appEl);
       // Keep YouTube background audio alive seamlessly across ALL slides, tabs, and views!
-      syncPersistentMusic(musicInfo, state.ytPaused);
+      syncPersistentMusic(musicInfo, state.ytPaused, state.musicVolume);
       appEl.querySelector('#fx-fab-btn')?.addEventListener('click', () => { state.fxPopoverOpen = !state.fxPopoverOpen; state.musicPopoverOpen = false; render(); });
       appEl.querySelector('#fx-close-btn')?.addEventListener('click', () => { state.fxPopoverOpen = false; render(); });
       appEl.querySelectorAll('[data-launch-fx]').forEach((b) => b.addEventListener('click', () => {
@@ -2710,7 +2791,7 @@
               <div class="field"><label>رفع صورة شعار (Logo) أو رابط صورة</label>
                 <input type="file" accept="image/*" id="am-logo" />
                 <input class="input" style="margin-top:8px;" dir="ltr" placeholder="https://..." data-md="logoUrl" value="${esc(modal.draft.logoUrl || '')}" />
-                ${modal.draft.logoUrl ? `<div style="margin-top:8px;display:flex;align-items:center;gap:8px;"><img src="${esc(modal.draft.logoUrl)}" style="width:42px;height:42px;object-fit:contain;border-radius:8px;background:#fff;padding:2px;" /><button type="button" class="btn btn-ghost btn-sm" id="am-logo-clear">إزالة الصورة</button></div>` : ''}
+                ${modal.draft.logoUrl ? `<div style="margin-top:8px;display:flex;align-items:center;gap:8px;"><img src="${esc(modal.draft.logoUrl)}" style="width:44px;height:44px;object-fit:contain;border-radius:8px;background-image:repeating-conic-gradient(#e5e5e5 0% 25%,#ffffff 0% 50%);background-size:12px 12px;border:1px solid var(--border);padding:2px;" /><button type="button" class="btn btn-ghost btn-sm" id="am-logo-clear">إزالة الصورة</button></div>` : ''}
               </div>
               <div class="field"><label>اللون الأساسي</label><div class="swatch-row">${COLOR_SWATCHES.map((c) => `<button type="button" class="swatch ${modal.draft.accentColor === c ? 'selected' : ''}" style="background:${c}" data-ma="${c}"></button>`).join('')}</div></div>
               <div class="field"><label>الخلفية الافتراضية</label><div class="wallpaper-grid">${WALLPAPERS.map((w) => `<button type="button" class="wallpaper-option ${modal.draft.defaultWallpaper === w.id ? 'selected' : ''}" data-mw="${w.id}"><span class="wallpaper-thumb wall-bg-${w.id}"></span><span class="wallpaper-label">${w.label}</span></button>`).join('')}</div></div>
