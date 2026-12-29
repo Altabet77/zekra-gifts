@@ -713,6 +713,30 @@
   let activeKeyHandler = null;
   let activeTimer = null;
 
+  function syncPersistentMusic(musicInfo, paused) {
+    let host = document.getElementById('zekra-persistent-music-host');
+    if (!musicInfo || musicInfo.type !== 'youtube' || paused) {
+      if (host) host.remove();
+      return;
+    }
+    if (!host) {
+      host = document.createElement('div');
+      host.id = 'zekra-persistent-music-host';
+      host.style.cssText = 'width:1px;height:1px;opacity:0;pointer-events:none;position:fixed;left:-9999px;top:-9999px;overflow:hidden;';
+      document.body.appendChild(host);
+    }
+    const existing = host.querySelector('#yt-audio-frame');
+    if (existing && existing.getAttribute('data-embed-url') === musicInfo.embedUrl) {
+      return; // Already playing this exact track — do NOT reload or interrupt!
+    }
+    host.innerHTML = `<iframe id="yt-audio-frame" title="audio-only" data-embed-url="${esc(musicInfo.embedUrl)}" style="width:1px;height:1px;border:0;" src="${esc(musicInfo.embedUrl)}" allow="autoplay; encrypted-media"></iframe>`;
+  }
+
+  function destroyPersistentMusic() {
+    const host = document.getElementById('zekra-persistent-music-host');
+    if (host) host.remove();
+  }
+
   function cleanup() {
     if (activeKeyHandler) {
       window.removeEventListener('keydown', activeKeyHandler);
@@ -722,6 +746,7 @@
       clearInterval(activeTimer);
       activeTimer = null;
     }
+    destroyPersistentMusic();
   }
 
   function navigate(path) {
@@ -1761,7 +1786,7 @@
           <button type="button" class="padlet-fab" id="open-comp"><span class="padlet-fab-plus">+</span><span>أضف بطاقة</span></button>
 
           ${musicInfo.type !== 'none' ? `
-            <div style="position:fixed;bottom:20px;right:20px;z-index:75;display:flex;flex-direction:column;align-items:flex-end;gap:8px;">
+            <div style="position:fixed;bottom:20px;right:20px;z-index:140;display:flex;flex-direction:column;align-items:flex-end;gap:8px;">
               ${state.musicPopoverOpen ? `
                 <div style="background:var(--surface);border:1px solid var(--border);border-radius:16px;padding:12px 14px;box-shadow:var(--shadow-lg);min-width:210px;display:flex;flex-direction:column;gap:10px;">
                   <div style="display:flex;align-items:center;justify-content:space-between;gap:8px;">
@@ -1787,7 +1812,6 @@
               <button type="button" id="music-fab-btn" aria-label="التحكم في الصوت" style="width:54px;height:54px;border-radius:50%;border:none;background:var(--accent);color:#fff;font-size:1.45rem;cursor:pointer;display:grid;place-items:center;box-shadow:0 10px 26px color-mix(in srgb, var(--accent) 42%, rgba(0,0,0,0.2));transition:transform 0.16s ease;">
                 ${state.musicVolume === 0 || state.ytPaused ? '🔇' : '🎵'}
               </button>
-              ${musicInfo.type === 'youtube' && !state.ytPaused ? `<iframe id="yt-audio-frame" title="audio-only" style="width:1px;height:1px;opacity:0;pointer-events:none;position:fixed;left:-9999px;top:-9999px;border:0;" src="${esc(musicInfo.embedUrl)}" allow="autoplay; encrypted-media"></iframe>` : ''}
             </div>
           ` : ''}
 
@@ -1839,6 +1863,8 @@
       `;
 
       bindNavLinks(appEl);
+      // Keep YouTube background audio alive seamlessly across ALL slides, tabs, and views!
+      syncPersistentMusic(musicInfo, state.ytPaused);
       appEl.querySelector('#music-fab-btn')?.addEventListener('click', () => { state.musicPopoverOpen = !state.musicPopoverOpen; render(); });
       appEl.querySelector('#music-vol-slider')?.addEventListener('input', (e) => {
         const val = Number(e.target.value);
