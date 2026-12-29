@@ -667,13 +667,20 @@
     document.title = cfg.siteName + ' — الغرف والمناسبات';
     const state = { occasion: initialOccasion || '', query: '', rooms: getGifts() };
 
-    sbListRooms().then((remoteRooms) => {
-      if (Array.isArray(remoteRooms) && remoteRooms.length >= 0) {
+    sbListRooms().then(async (remoteRooms) => {
+      if (Array.isArray(remoteRooms)) {
         const bySlug = new Map();
         for (const r of remoteRooms) bySlug.set(r.slug, r);
         for (const l of getGifts()) {
-          if (!bySlug.has(l.slug)) bySlug.set(l.slug, l);
-          else if (l.adminToken) bySlug.get(l.slug).adminToken = l.adminToken;
+          if (!bySlug.has(l.slug)) {
+            bySlug.set(l.slug, l);
+            // Auto-migrate pre-existing local rooms to Supabase silently
+            if (l.adminToken && l.status !== 'disabled') {
+              sbSaveRoom(l).catch(() => {});
+            }
+          } else if (l.adminToken) {
+            bySlug.get(l.slug).adminToken = l.adminToken;
+          }
         }
         state.rooms = Array.from(bySlug.values());
         render();
@@ -1495,10 +1502,30 @@
       });
 
       appEl.querySelector('#open-pres')?.addEventListener('click', () => { state.presentOpen = true; state.presentIndex = 0; render(); });
-      appEl.querySelector('#share-room-btn')?.addEventListener('click', () => {
-        const shareUrl = baseHashUrl('/gift/' + gift.slug);
-        copyText(shareUrl);
-        showToast('تم نسخ رابط الغرفة القصير!', 'success');
+      appEl.querySelector('#share-room-btn')?.addEventListener('click', async () => {
+        const btn = appEl.querySelector('#share-room-btn');
+        if (btn) btn.disabled = true;
+        try {
+          let synced = false;
+          // Ensure room exists in Supabase before copying short link
+          const remoteCheck = await sbGetRoom(gift.slug).catch(() => null);
+          if (!remoteCheck && gift.adminToken) {
+            await sbSaveRoom(gift);
+            synced = true;
+          } else if (remoteCheck) {
+            synced = true;
+          }
+          const shareUrl = baseHashUrl('/gift/' + gift.slug);
+          copyText(shareUrl);
+          showToast(synced ? 'تم رفع الغرفة للسحابة ونسخ الرابط القصير!' : 'تم نسخ رابط الغرفة (اضغط حفظ التعديلات من إدارة الغرفة أولًا لرفعها للسحابة).', synced ? 'success' : 'info');
+        } catch (err) {
+          console.warn('Share sync failed:', err);
+          const shareUrl = baseHashUrl('/gift/' + gift.slug);
+          copyText(shareUrl);
+          showToast('تم نسخ الرابط، لكن تعذر الرفع التلقائي للسحابة: تأكد من الاتصال.', 'error');
+        } finally {
+          if (btn) btn.disabled = false;
+        }
       });
       appEl.querySelectorAll('[data-copy]').forEach((b) => b.addEventListener('click', () => copyText(b.getAttribute('data-copy'))));
       appEl.querySelector('#pres-close')?.addEventListener('click', () => { stopAuto(); state.presentOpen = false; render(); });
