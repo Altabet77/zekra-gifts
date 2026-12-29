@@ -984,22 +984,44 @@
   }
 
   // ========== 4. RECIPIENT WALL + PRESENTATION ==========
+  function mergeIncomingGift(existing, incoming) {
+    if (!existing) return incoming;
+    const byId = new Map();
+    for (const m of (existing.memories || [])) {
+      if (m && m.id) byId.set(m.id, m);
+    }
+    for (const m of (incoming.memories || [])) {
+      if (m && m.id) byId.set(m.id, m);
+    }
+    const mergedMemories = Array.from(byId.values());
+    const useIncomingMeta = !existing.updatedAt || (incoming.updatedAt && incoming.updatedAt >= existing.updatedAt);
+    const base = useIncomingMeta ? { ...existing, ...incoming } : { ...incoming, ...existing };
+    return {
+      ...base,
+      adminToken: existing.adminToken || incoming.adminToken,
+      memories: mergedMemories,
+    };
+  }
+
   function renderRecipient(slug, presentParam, sharedData) {
     const cfg = getSiteConfig();
-    let gift = getGifts().find((g) => g.slug === slug && g.status === 'published');
-    if (!gift && sharedData) {
+    const allGifts = getGifts();
+    let existingIdx = allGifts.findIndex((g) => g.slug === slug);
+    let gift = existingIdx >= 0 ? allGifts[existingIdx] : null;
+    if (sharedData) {
       const decoded = decodeSharedGift(sharedData);
       if (decoded) {
-        gift = decoded;
-        // Save locally so it stays accessible in this visitor's browser & /rooms
-        const all = getGifts();
-        if (!all.some((x) => x.slug === gift.slug)) {
-          all.unshift(gift);
-          saveGifts(all);
+        if (gift) {
+          gift = mergeIncomingGift(gift, decoded);
+          allGifts[existingIdx] = gift;
+        } else {
+          gift = decoded;
+          allGifts.unshift(gift);
         }
+        saveGifts(allGifts);
       }
     }
-    if (!gift) {
+    if (!gift || gift.status === 'disabled') {
       appEl.innerHTML = `<main class="container container-narrow" style="padding:60px 18px;text-align:center;"><div class="card"><h2>الغرفة غير متاحة</h2><p style="color:var(--text-muted);">تأكد من نسخ رابط المشاركة كاملًا من منشئ الغرفة.</p><a href="#/rooms" class="btn btn-primary" data-nav="/rooms">تصفح الغرف</a></div></main>`;
       bindNavLinks(appEl);
       return;
@@ -1019,6 +1041,7 @@
       presentIndex: 0,
       autoPlay: false,
       compOpen: false,
+      lastShareUrl: '',
       comp: { type: 'photo', title: '', text: '', mediaUrl: '', senderName: '', showSender: true, cardColor: 'butter' },
     };
 
@@ -1118,12 +1141,19 @@
                   <button type="button" class="padlet-view-btn ${state.viewMode === 'gallery' ? 'active' : ''}" data-vm="gallery">معرض</button>
                 </div>
                 <button type="button" class="btn btn-primary btn-sm" id="open-pres">▶ عرض تقديمي</button>
+                <button type="button" class="btn btn-secondary btn-sm" id="share-room-btn">🔗 مشاركة</button>
                 <a href="#/rooms" class="btn btn-secondary btn-sm" data-nav="/rooms">الغرف</a>
               </div>
             </div>
           </header>
 
           <main class="padlet-container">
+            ${state.lastShareUrl ? `
+              <div class="alert alert-success" style="display:flex;align-items:center;justify-content:space-between;gap:10px;flex-wrap:wrap;margin-top:12px;">
+                <span><strong>✓ أُضيفت رسالتك بنجاح!</strong> انسخ الرابط المحدّث وأرسله لصاحب الغرفة أو المجموعة لتظهر لهم رسالتك فورًا.</span>
+                <button type="button" class="btn btn-primary btn-sm" data-copy="${esc(state.lastShareUrl)}">📋 نسخ الرابط المحدّث</button>
+              </div>
+            ` : ''}
             ${gift.branches?.enabled ? `
               <section class="gift-section"><div class="card">
                 <h2 style="margin:0 0 12px;font-size:1.25rem;">${esc(gift.branches.prompt)}</h2>
@@ -1172,7 +1202,10 @@
               <div class="modal-header"><h3>📌 أضف بطاقة للحائط</h3><button type="button" class="btn btn-ghost btn-sm" id="comp-close">✕</button></div>
               <div class="field"><label>العنوان</label><input class="input" id="qc-t" value="${esc(state.comp.title)}" /></div>
               <div class="field"><label>رسالتك</label><textarea class="textarea" id="qc-x">${esc(state.comp.text)}</textarea></div>
-              <div class="field"><label>صورة (اختياري)</label><input type="file" accept="image/*" id="qc-f" /></div>
+              <div class="field"><label>صورة (اختياري — ارفع ملفًا أو الصق رابط صورة مباشر)</label>
+                <input type="file" accept="image/*" id="qc-f" />
+                <input class="input" style="margin-top:6px;" dir="ltr" placeholder="https://example.com/photo.jpg" id="qc-url" value="${esc(state.comp.mediaUrl && !state.comp.mediaUrl.startsWith('data:') ? state.comp.mediaUrl : '')}" />
+              </div>
               <div class="field"><label>لون البطاقة</label><div class="note-color-dots">${CARD_COLORS.map((c) => `<button type="button" class="note-color-dot dot-${c.id} ${state.comp.cardColor === c.id ? 'selected' : ''}" data-qcc="${c.id}"></button>`).join('')}</div></div>
               <div class="grid-2" style="align-items:end;">
                 <div class="field"><label>اسمك</label><input class="input" id="qc-s" value="${esc(state.comp.senderName)}" /></div>
@@ -1226,6 +1259,17 @@
       });
 
       appEl.querySelector('#open-pres')?.addEventListener('click', () => { state.presentOpen = true; state.presentIndex = 0; render(); });
+      appEl.querySelector('#share-room-btn')?.addEventListener('click', () => {
+        const sp = buildShareablePayload(gift);
+        const shareUrl = baseHashUrl('/gift/' + gift.slug + '?d=' + sp.encoded);
+        copyText(shareUrl);
+        if (sp.strippedMedia) {
+          showToast('تم نسخ الرابط (الصور المحلية الكبيرة لم تُضمّن — استخدم روابط https:// أو التصدير).', 'info');
+        } else {
+          showToast('تم نسخ رابط الغرفة شاملًا جميع الرسائل الحالية!', 'success');
+        }
+      });
+      appEl.querySelectorAll('[data-copy]').forEach((b) => b.addEventListener('click', () => copyText(b.getAttribute('data-copy'))));
       appEl.querySelector('#pres-close')?.addEventListener('click', () => { stopAuto(); state.presentOpen = false; render(); });
       appEl.querySelector('#pres-prev')?.addEventListener('click', () => { state.presentIndex = Math.max(0, state.presentIndex - 1); render(); });
       appEl.querySelector('#pres-next')?.addEventListener('click', () => { state.presentIndex = Math.min(slides.length - 1, state.presentIndex + 1); render(); });
@@ -1242,18 +1286,23 @@
         try { state.comp.mediaUrl = await readFileAsDataUrl(e.target.files[0]); showToast('تم تجهيز الصورة.', 'success'); }
         catch (err) { showToast(err.message, 'error'); }
       });
+      appEl.querySelector('#qc-url')?.addEventListener('input', (e) => { state.comp.mediaUrl = e.target.value.trim(); });
       appEl.querySelector('#qc-go')?.addEventListener('click', () => {
         if (!state.comp.title.trim() && !state.comp.text.trim() && !state.comp.mediaUrl) {
           showToast('أضف نصًا أو صورة أولًا.', 'error');
           return;
         }
         gift.memories.push({ id: 'mem_' + makeToken(5), type: state.comp.mediaUrl ? 'photo' : 'text', title: state.comp.title, text: state.comp.text, mediaUrl: state.comp.mediaUrl, senderName: state.comp.senderName, showSender: state.comp.showSender, cardColor: state.comp.cardColor, visibility: 'visible', date: new Date().toISOString().slice(0, 10) });
+        gift.updatedAt = new Date().toISOString();
         const all = getGifts();
         const idx = all.findIndex((x) => x.slug === gift.slug);
         if (idx >= 0) { all[idx] = gift; saveGifts(all); }
+        else { all.unshift(gift); saveGifts(all); }
+        const sp = buildShareablePayload(gift);
+        state.lastShareUrl = baseHashUrl('/gift/' + gift.slug + '?d=' + sp.encoded);
         state.compOpen = false;
         state.comp = { type: 'photo', title: '', text: '', mediaUrl: '', senderName: state.comp.senderName, showSender: state.comp.showSender, cardColor: 'butter' };
-        showToast('تمت إضافة بطاقتك!', 'success');
+        showToast('تمت إضافة بطاقتك! انسخ الرابط المحدّث لمشاركتها.', 'success');
         render();
       });
     }
