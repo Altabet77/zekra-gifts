@@ -1021,15 +1021,19 @@
   }
 
   // ========== 1. LANDING VIEW ==========
-  function renderLanding() {
-    const cfg = getSiteConfig();
+  async function renderLanding() {
+    let cfg = getSiteConfig();
     applyTheme(cfg);
     document.title = cfg.siteName + ' — منصة الإهداءات التفاعلية';
-    const gifts = getGifts();
-    const visibleCats = (cfg.categories || []).filter((c) => c.visible !== false);
-    const visibleFeats = (cfg.features || []).filter((f) => f.visible !== false);
 
-    const sectionHtml = {
+    function draw() {
+      applyTheme(cfg);
+      document.title = cfg.siteName + ' — منصة الإهداءات التفاعلية';
+      const gifts = getGifts();
+      const visibleCats = (cfg.categories || []).filter((c) => c.visible !== false);
+      const visibleFeats = (cfg.features || []).filter((f) => f.visible !== false);
+
+      const sectionHtml = {
       hero: () => `
         <section class="hero">
           <div class="hero-card">
@@ -1126,6 +1130,14 @@
     `;
     bindNavLinks(appEl);
     bindAuthButtons(appEl, renderLanding);
+    }
+    draw();
+    sbLoadSiteConfig().then((remoteCfg) => {
+      if (remoteCfg) {
+        cfg = remoteCfg;
+        draw();
+      }
+    }).catch(() => {});
   }
 
   // ========== 2. ROOMS VIEW ==========
@@ -1317,11 +1329,21 @@
     };
   }
 
-  function renderCreator(adminToken, initialOccasion) {
-    const cfg = getSiteConfig();
+  async function renderCreator(adminToken, initialOccasion) {
+    const cfg = await sbLoadSiteConfig();
     document.title = cfg.siteName + ' — إدارة الإهداء';
-    const gifts = getGifts();
-    const existing = adminToken ? gifts.find((g) => g.adminToken === adminToken) : null;
+    let gifts = getGifts();
+    let existing = adminToken ? gifts.find((g) => g.adminToken === adminToken) : null;
+    if (adminToken && !existing) {
+      try {
+        const remote = await sbGetRoomByAdmin(adminToken);
+        if (remote) {
+          existing = remote;
+          gifts.unshift(remote);
+          saveGifts(gifts);
+        }
+      } catch {}
+    }
     if (adminToken && !existing) {
       appEl.innerHTML = `<main class="container container-narrow" style="padding:60px 18px;text-align:center;"><div class="card"><h2>رابط الإدارة غير موجود</h2><a href="#/create" class="btn btn-primary" data-nav="/create">إنشاء إهداء جديد</a></div></main>`;
       bindNavLinks(appEl);
@@ -2466,22 +2488,33 @@
   }
 
   // ========== 6. SITE ADMIN VISUAL BUILDER ==========
-  function renderAdmin(token) {
+  async function renderAdmin(token) {
     if (token !== getAdminSecret()) {
       appEl.innerHTML = `<main class="container container-narrow" style="padding:60px 18px;text-align:center;"><div class="card"><h2>غير مصرح بالوصول</h2><a href="#/" class="btn btn-primary" data-nav="/">العودة للموقع</a></div></main>`;
       bindNavLinks(appEl);
       return;
     }
     localStorage.setItem(SITE_ADMIN_UNLOCKED_KEY, '1');
-    let cfg = getSiteConfig();
+    let cfg = await sbLoadSiteConfig();
     let tab = 'canvas';
     let modal = null;
     let dragPayload = null;
+    let savingCloud = false;
 
-    function persist(msg) {
+    async function persist(msg) {
       saveSiteConfig(cfg);
-      if (msg) showToast(msg, 'success');
+      savingCloud = true;
       render();
+      try {
+        await sbSaveSiteConfig(token, cfg);
+        showToast((msg || 'تم الحفظ') + ' — ظهر الآن لجميع الزوار!', 'success');
+      } catch (err) {
+        console.warn('Site config cloud save failed:', err);
+        showToast('تم الحفظ محليًا فقط (تعذر التحديث السحابي — تحقق من الاتصال أو حجم الشعار).', 'error');
+      } finally {
+        savingCloud = false;
+        render();
+      }
     }
 
     function render() {
@@ -2493,6 +2526,7 @@
           <div class="container topbar-inner">
             <a href="#/" class="brand" data-nav="/">${brandMark(cfg, 38)}<span>${esc(cfg.siteName)} — لوحة الأدمن</span></a>
             <div class="topbar-actions">
+              <button type="button" class="btn btn-secondary btn-sm" id="sync-cloud-btn" ${savingCloud ? 'disabled' : ''}>${savingCloud ? '⏳ جارٍ النشر...' : '☁️ نشر التعديلات للجميع'}</button>
               <a href="#/" class="btn btn-primary btn-sm" data-nav="/">معاينة الموقع</a>
             </div>
           </div>
@@ -2626,6 +2660,7 @@
 
       bindNavLinks(appEl);
       appEl.querySelectorAll('[data-at]').forEach((b) => b.addEventListener('click', () => { tab = b.getAttribute('data-at'); render(); }));
+      appEl.querySelector('#sync-cloud-btn')?.addEventListener('click', () => persist('تم نشر جميع تعديلات الأدمن'));
       appEl.querySelectorAll('[data-copy]').forEach((b) => b.addEventListener('click', () => copyText(b.getAttribute('data-copy'))));
       appEl.querySelectorAll('[data-tv]').forEach((b) => b.addEventListener('click', () => {
         const s = cfg.sections[Number(b.getAttribute('data-tv'))];
