@@ -773,20 +773,27 @@
     osc.stop(t0 + duration + 0.03);
   }
 
-  function playFxSound(kind) {
-    if (!kind || kind === 'none') return;
+  const FX_SOUND_FILES = {
+    fireworks: './sfx/fireworks.mp3?v=24',
+    confetti: './sfx/confetti.mp3?v=24',
+    poppers: './sfx/poppers.mp3?v=24',
+    applause: './sfx/applause.mp3?v=24',
+    chime: './sfx/chime.mp3?v=24',
+  };
+  const fxAudioCache = {};
+  let activeFxAudio = null;
+
+  function playFxSynthFallback(kind) {
     const ctx = getFxAudioCtx();
     if (!ctx) return;
     if (kind === 'fireworks') {
-      // Launch whistle + 2 deep booms + sparkles
       playTone(ctx, 420, 1180, 0.28, 'sine', 0.09, 0);
       playNoiseBurst(ctx, 0.55, 160, 0.7, 0.34, 0.26);
       playTone(ctx, 130, 42, 0.42, 'triangle', 0.28, 0.26);
       playNoiseBurst(ctx, 0.38, 1800, 1.5, 0.14, 0.42);
       playNoiseBurst(ctx, 0.45, 140, 0.7, 0.26, 0.85);
       playNoiseBurst(ctx, 0.35, 2200, 1.8, 0.12, 1.0);
-    } else if (kind === 'confetti') {
-      // Joyful celebration shimmer chord + light applause crackle
+    } else if (kind === 'confetti' || kind === 'applause') {
       [523.25, 659.25, 783.99, 1046.5].forEach((f, idx) => {
         playTone(ctx, f, f * 1.01, 0.5, 'triangle', 0.12, idx * 0.06);
       });
@@ -794,7 +801,6 @@
         playNoiseBurst(ctx, 0.12, 1400 + Math.random() * 900, 1.1, 0.12, 0.1 + i * 0.09);
       }
     } else if (kind === 'poppers') {
-      // Crisp double party-popper pop!
       playTone(ctx, 260, 60, 0.09, 'square', 0.22, 0);
       playNoiseBurst(ctx, 0.24, 1700, 0.9, 0.28, 0.01);
       playTone(ctx, 300, 65, 0.09, 'square', 0.18, 0.24);
@@ -804,6 +810,34 @@
       [523.25, 659.25, 783.99, 987.77, 1046.5].forEach((f, idx) => {
         playTone(ctx, f, f, 0.55, 'sine', 0.14, idx * 0.09);
       });
+    }
+  }
+
+  function playFxSound(kind) {
+    if (!kind || kind === 'none') return;
+    const src = FX_SOUND_FILES[kind];
+    if (!src) {
+      playFxSynthFallback(kind);
+      return;
+    }
+    try {
+      if (!fxAudioCache[kind]) {
+        const pre = new Audio(src);
+        pre.preload = 'auto';
+        fxAudioCache[kind] = pre;
+      }
+      const audio = fxAudioCache[kind].cloneNode();
+      audio.volume = 0.85;
+      if (activeFxAudio) {
+        try { activeFxAudio.pause(); activeFxAudio.currentTime = 0; } catch {}
+      }
+      activeFxAudio = audio;
+      const p = audio.play();
+      if (p && typeof p.catch === 'function') {
+        p.catch(() => playFxSynthFallback(kind));
+      }
+    } catch {
+      playFxSynthFallback(kind);
     }
   }
 
@@ -1552,9 +1586,10 @@
                 ${[
                   { id: 'none', label: 'بدون' },
                   { id: 'fireworks', label: '🎆 صوت ألعاب نارية' },
-                  { id: 'confetti', label: '🎊 صوت زينة واحتفال' },
-                  { id: 'poppers', label: '🎉 صوت مفرقعات' },
-                  { id: 'chime', label: '🔔 جرس ترحيب' },
+                  { id: 'confetti', label: '🎊 هتاف عيد ميلاد وزينة' },
+                  { id: 'poppers', label: '🎉 مفرقعة وبوق حفلة' },
+                  { id: 'applause', label: '👏 تصفيق وهتاف' },
+                  { id: 'chime', label: '🔔 جرس ترحيب كريستالي' },
                   { id: 'custom', label: '🎧 صوت مخصص' },
                 ].map((opt) => `<button type="button" class="choice-card ${(fx.welcomeSound || 'none') === opt.id ? 'selected' : ''}" data-fx-snd="${opt.id}"><strong>${opt.label}</strong></button>`).join('')}
               </div>
@@ -1888,6 +1923,7 @@
   }
 
   async function renderRecipient(slug, presentParam, sharedData) {
+    appEl.innerHTML = `<main class="container container-narrow" style="padding:80px 18px;text-align:center;"><div class="card"><div style="font-size:2rem;margin-bottom:8px;">⏳</div><h2>جاري فتح الغرفة...</h2><p style="color:var(--text-muted);margin:0;">لحظة واحدة لتحميل الذكريات من السحابة.</p></div></main>`;
     const cfg = await sbLoadSiteConfig();
     const allGifts = getGifts();
     let existingIdx = allGifts.findIndex((g) => g.slug === slug);
@@ -1917,7 +1953,8 @@
       }
     }
     if (!gift || gift.status === 'disabled') {
-      appEl.innerHTML = `<main class="container container-narrow" style="padding:60px 18px;text-align:center;"><div class="card"><h2>الغرفة غير متاحة</h2><p style="color:var(--text-muted);">تأكد من نسخ رابط المشاركة كاملًا من منشئ الغرفة.</p><a href="#/rooms" class="btn btn-primary" data-nav="/rooms">تصفح الغرف</a></div></main>`;
+      appEl.innerHTML = `<main class="container container-narrow" style="padding:60px 18px;text-align:center;"><div class="card"><h2>الغرفة غير متاحة</h2><p style="color:var(--text-muted);">تأكد من نسخ رابط المشاركة كاملًا من منشئ الغرفة، أو جرّب إعادة المحاولة.</p><div style="display:flex;gap:10px;justify-content:center;flex-wrap:wrap;"><button type="button" class="btn btn-secondary" id="retry-room-btn">🔄 إعادة المحاولة</button><a href="#/rooms" class="btn btn-primary" data-nav="/rooms">تصفح الغرف</a></div></div></main>`;
+      appEl.querySelector('#retry-room-btn')?.addEventListener('click', () => renderRecipient(slug, presentParam, sharedData));
       bindNavLinks(appEl);
       return;
     }
@@ -2199,9 +2236,11 @@
                   </div>
                   <div style="font-size:0.78rem;color:var(--text-muted);font-weight:700;margin-bottom:6px;">الساوند بورد</div>
                   <div style="display:flex;gap:6px;flex-wrap:wrap;">
-                    <button type="button" class="btn btn-primary btn-sm" data-play-fx="fireworks">🔊 ألعاب نارية</button>
-                    <button type="button" class="btn btn-primary btn-sm" data-play-fx="confetti">🔊 زينة</button>
-                    <button type="button" class="btn btn-primary btn-sm" data-play-fx="poppers">🔊 مفرقعات</button>
+                    <button type="button" class="btn btn-primary btn-sm" data-play-fx="fireworks">🎆 ألعاب نارية</button>
+                    <button type="button" class="btn btn-primary btn-sm" data-play-fx="confetti">🎊 هتاف وزينة</button>
+                    <button type="button" class="btn btn-primary btn-sm" data-play-fx="poppers">🎉 مفرقعة</button>
+                    <button type="button" class="btn btn-primary btn-sm" data-play-fx="applause">👏 تصفيق</button>
+                    <button type="button" class="btn btn-primary btn-sm" data-play-fx="chime">🔔 جرس</button>
                   </div>
                 </div>
               ` : ''}
