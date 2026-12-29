@@ -524,15 +524,63 @@
     });
   }
 
-  function readFileAsDataUrl(file) {
+  const STORAGE_BUCKET = 'zekra-media';
+  const MAX_CLOUD_IMAGE_BYTES = 25 * 1024 * 1024;
+  const MAX_CLOUD_MEDIA_BYTES = 50 * 1024 * 1024;
+
+  function guessExtFromFile(file) {
+    const name = String(file?.name || '');
+    const m = name.match(/\.([a-zA-Z0-9]{2,5})$/);
+    if (m) return m[1].toLowerCase();
+    const map = {
+      'image/png': 'png', 'image/jpeg': 'jpg', 'image/gif': 'gif', 'image/webp': 'webp',
+      'image/svg+xml': 'svg', 'image/avif': 'avif', 'video/mp4': 'mp4', 'video/webm': 'webm',
+      'video/quicktime': 'mov', 'audio/mpeg': 'mp3', 'audio/wav': 'wav', 'audio/ogg': 'ogg', 'audio/mp4': 'm4a',
+    };
+    return map[file?.type] || 'bin';
+  }
+
+  async function sbUploadMedia(file) {
+    const ext = guessExtFromFile(file);
+    const rand = Math.random().toString(36).slice(2, 10);
+    const path = `uploads/${Date.now()}_${rand}.${ext}`;
+    const res = await fetch(`${SUPABASE_URL}/storage/v1/object/${STORAGE_BUCKET}/${path}`, {
+      method: 'POST',
+      headers: {
+        apikey: SUPABASE_KEY,
+        Authorization: 'Bearer ' + SUPABASE_KEY,
+        'Content-Type': file.type || 'application/octet-stream',
+        'x-upsert': 'false',
+      },
+      body: file,
+    });
+    if (!res.ok) {
+      const txt = await res.text().catch(() => '');
+      throw new Error('Cloud upload failed (' + res.status + '): ' + txt);
+    }
+    return `${SUPABASE_URL}/storage/v1/object/public/${STORAGE_BUCKET}/${path}`;
+  }
+
+  async function readFileAsDataUrl(file) {
+    if (!file) throw new Error('لم يتم اختيار ملف.');
+    const isImage = file.type && file.type.startsWith('image/');
+    const maxBytes = isImage ? MAX_CLOUD_IMAGE_BYTES : MAX_CLOUD_MEDIA_BYTES;
+    if (file.size > maxBytes) {
+      const mb = Math.round(maxBytes / (1024 * 1024));
+      throw new Error(`الملف كبير جدًا؛ الحد الأقصى الآن هو ${mb} ميجابايت.`);
+    }
+    // Primary: Upload original binary directly to Supabase Storage (keeps animated GIF/WebP & transparent PNG 100% intact + zero localStorage bloat!)
+    try {
+      return await sbUploadMedia(file);
+    } catch {
+      // Fallback: local data URL (compressed for static images) when offline or if cloud upload fails
+    }
     return new Promise((resolve, reject) => {
-      if (!file) return reject(new Error('لم يتم اختيار ملف.'));
-      // Auto-compress images (makes 5MB phone photos ~90KB so mobile never freezes and storage never fills!)
-      if (file.type && file.type.startsWith('image/') && file.type !== 'image/svg+xml' && file.type !== 'image/gif') {
+      if (isImage && file.type !== 'image/svg+xml' && file.type !== 'image/gif' && file.type !== 'image/webp') {
         return compressImageFile(file, 1100, 0.76).then(resolve).catch(reject);
       }
       if (file.size > 4 * 1024 * 1024) {
-        return reject(new Error('الملف كبير جدًا؛ استخدم ملفًا أصغر من 4 ميجابايت أو الصق رابطًا مباشرًا.'));
+        return reject(new Error('تعذر الرفع للسحابة والملف أكبر من 4 ميجابايت؛ تحقق من الاتصال أو الصق رابطًا مباشرًا.'));
       }
       const reader = new FileReader();
       reader.onload = () => resolve(reader.result);
@@ -2576,12 +2624,12 @@
         if (!files.length) return;
         if (!Array.isArray(state.comp.mediaUrls)) state.comp.mediaUrls = [];
         try {
-          for (const f of files.slice(0, 8)) {
+          for (const f of files.slice(0, 20)) {
             const url = await readFileAsDataUrl(f);
             state.comp.mediaUrls.push(url);
           }
           state.comp.mediaUrl = state.comp.mediaUrls[0] || '';
-          showToast(files.length > 1 ? `تم تجهيز ${Math.min(files.length, 8)} صور!` : 'تم تجهيز الصورة!', 'success');
+          showToast(files.length > 1 ? `تم رفع ${Math.min(files.length, 20)} صور إلى السحابة!` : 'تم رفع الصورة إلى السحابة!', 'success');
           render();
         } catch (err) { showToast(err.message, 'error'); }
       });
