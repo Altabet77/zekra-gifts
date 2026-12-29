@@ -982,6 +982,7 @@
         </div>
       `;
       bindNavLinks(appEl);
+      bindAuthButtons(appEl, render);
       appEl.querySelectorAll('[data-occ]').forEach((b) => {
         b.addEventListener('click', () => { state.occasion = b.getAttribute('data-occ'); render(); });
       });
@@ -1695,6 +1696,7 @@
                 </div>
                 <button type="button" class="btn btn-primary btn-sm" id="open-pres">▶ عرض تقديمي</button>
                 <button type="button" class="btn btn-secondary btn-sm" id="share-room-btn">🔗 مشاركة</button>
+                ${renderAuthButton()}
                 <a href="#/rooms" class="btn btn-secondary btn-sm" data-nav="/rooms">الغرف</a>
               </div>
             </div>
