@@ -105,6 +105,136 @@
     return sbRpc('update_site_config_by_admin', { p_token: token, p_config: cfg });
   }
 
+  // ========== USERNAME + PASSWORD AUTH & AUTHOR OWNERSHIP ==========
+  const AUTH_USERS_KEY = 'zekra_users_v1';
+  const AUTH_SESSION_KEY = 'zekra_current_user_v1';
+  const DEVICE_ID_KEY = 'zekra_device_id_v1';
+  const SITE_ADMIN_UNLOCKED_KEY = 'zekra_site_admin_unlocked_v1';
+
+  function getDeviceId() {
+    let id = localStorage.getItem(DEVICE_ID_KEY);
+    if (!id) {
+      id = 'dev_' + makeToken(8);
+      localStorage.setItem(DEVICE_ID_KEY, id);
+    }
+    return id;
+  }
+
+  function getCurrentUser() {
+    return readJson(AUTH_SESSION_KEY, null);
+  }
+
+  function getCurrentAuthorId() {
+    const u = getCurrentUser();
+    if (u && u.username) return 'u:' + String(u.username).toLowerCase();
+    return getDeviceId();
+  }
+
+  function isSiteAdminBrowser() {
+    return localStorage.getItem(SITE_ADMIN_UNLOCKED_KEY) === '1';
+  }
+
+  async function sha256Hex(str) {
+    if (window.crypto && window.crypto.subtle) {
+      const buf = await window.crypto.subtle.digest('SHA-256', new TextEncoder().encode(str));
+      return Array.from(new Uint8Array(buf), (b) => b.toString(16).padStart(2, '0')).join('');
+    }
+    return btoa(unescape(encodeURIComponent(str)));
+  }
+
+  function renderAuthButton() {
+    const u = getCurrentUser();
+    if (u && u.username) {
+      return `<button type="button" class="btn btn-secondary btn-sm" data-open-auth title="الحساب">👤 ${esc(u.username)}</button>`;
+    }
+    return `<button type="button" class="btn btn-secondary btn-sm" data-open-auth>🔐 دخول</button>`;
+  }
+
+  function openAuthModal(onChanged) {
+    const existing = document.getElementById('zekra-auth-modal');
+    if (existing) existing.remove();
+
+    let mode = 'login';
+    const wrap = document.createElement('div');
+    wrap.id = 'zekra-auth-modal';
+    wrap.className = 'modal-backdrop';
+
+    function draw() {
+      const cur = getCurrentUser();
+      if (cur && cur.username) {
+        wrap.innerHTML = `
+          <div class="modal-card" style="max-width:400px;text-align:center;">
+            <div class="modal-header"><h3>👤 حسابك</h3><button type="button" class="btn btn-ghost btn-sm" id="auth-close">✕</button></div>
+            <p style="font-size:1.05rem;">مسجّل الدخول باسم: <strong>${esc(cur.username)}</strong></p>
+            <p style="font-size:0.86rem;color:var(--text-muted);">يمكنك حذف الرسائل التي ترسلها باسم هذا الحساب.</p>
+            <button type="button" class="btn btn-danger btn-block" id="auth-logout">تسجيل الخروج</button>
+          </div>
+        `;
+        wrap.querySelector('#auth-close')?.addEventListener('click', () => wrap.remove());
+        wrap.querySelector('#auth-logout')?.addEventListener('click', () => {
+          localStorage.removeItem(AUTH_SESSION_KEY);
+          showToast('تم تسجيل الخروج.', 'info');
+          wrap.remove();
+          if (onChanged) onChanged();
+        });
+        return;
+      }
+
+      wrap.innerHTML = `
+        <div class="modal-card" style="max-width:420px;">
+          <div class="modal-header"><h3>${mode === 'login' ? '🔐 تسجيل الدخول' : '✨ إنشاء حساب جديد'}</h3><button type="button" class="btn btn-ghost btn-sm" id="auth-close">✕</button></div>
+          <nav class="tabs" style="margin-bottom:14px;">
+            <button type="button" class="tab-btn ${mode === 'login' ? 'active' : ''}" data-am="login">تسجيل الدخول</button>
+            <button type="button" class="tab-btn ${mode === 'register' ? 'active' : ''}" data-am="register">حساب جديد</button>
+          </nav>
+          <div class="field"><label>اسم المستخدم</label><input class="input" id="auth-user" placeholder="مثال: ahmed" autocomplete="username" /></div>
+          <div class="field"><label>كلمة المرور</label><input class="input" id="auth-pass" type="password" placeholder="••••••" autocomplete="${mode === 'login' ? 'current-password' : 'new-password'}" /></div>
+          <button type="button" class="btn btn-primary btn-block" id="auth-submit">${mode === 'login' ? 'دخول' : 'إنشاء الحساب والدخول'}</button>
+        </div>
+      `;
+      wrap.querySelector('#auth-close')?.addEventListener('click', () => wrap.remove());
+      wrap.querySelectorAll('[data-am]').forEach((b) => b.addEventListener('click', () => { mode = b.getAttribute('data-am'); draw(); }));
+      wrap.querySelector('#auth-submit')?.addEventListener('click', async () => {
+        const username = String(wrap.querySelector('#auth-user')?.value || '').trim();
+        const password = String(wrap.querySelector('#auth-pass')?.value || '');
+        if (!username || username.length < 2) { showToast('اكتب اسم مستخدم (حرفين على الأقل).', 'error'); return; }
+        if (!password || password.length < 4) { showToast('كلمة المرور يجب أن تكون 4 أحرف على الأقل.', 'error'); return; }
+        const users = readJson(AUTH_USERS_KEY, {});
+        const key = username.toLowerCase();
+        if (mode === 'register') {
+          if (users[key]) { showToast('اسم المستخدم مستخدم بالفعل.', 'error'); return; }
+          const salt = makeToken(8);
+          const hash = await sha256Hex(salt + ':' + password);
+          users[key] = { username, salt, hash, createdAt: new Date().toISOString() };
+          writeJson(AUTH_USERS_KEY, users, true);
+          writeJson(AUTH_SESSION_KEY, { username }, true);
+          showToast('تم إنشاء حسابك وتسجيل الدخول!', 'success');
+          wrap.remove();
+          if (onChanged) onChanged();
+        } else {
+          const rec = users[key];
+          if (!rec) { showToast('الحساب غير موجود — أنشئ حسابًا جديدًا أولًا.', 'error'); return; }
+          const hash = await sha256Hex(rec.salt + ':' + password);
+          if (hash !== rec.hash) { showToast('كلمة المرور غير صحيحة.', 'error'); return; }
+          writeJson(AUTH_SESSION_KEY, { username: rec.username }, true);
+          showToast('مرحبًا بك يا ' + rec.username + '!', 'success');
+          wrap.remove();
+          if (onChanged) onChanged();
+        }
+      });
+    }
+
+    wrap.addEventListener('click', (e) => { if (e.target === wrap) wrap.remove(); });
+    document.body.appendChild(wrap);
+    draw();
+  }
+
+  function bindAuthButtons(container, onChanged) {
+    container.querySelectorAll('[data-open-auth]').forEach((b) => {
+      b.addEventListener('click', () => openAuthModal(onChanged));
+    });
+  }
+
   const DEFAULT_SECRET = 'wmV35z2u1SA7aBhTUi2wMI8uy8KcaRVqy537SFO7mvw';
   const COLOR_SWATCHES = ['#c45c4b', '#8f4f7f', '#2f6f6d', '#3e62a8', '#b87d2e', '#b84266'];
   const EMOJI_CHOICES = ['✦', '🎂', '💛', '📌', '🎉', '🎓', '🌷', '🎁', '💌', '🔐', '🎙️', '🛠️', '📱', '✨', '🌟', '🎈', '📷', '🎬', '🎵', '🫶'];
@@ -716,6 +846,7 @@
             </a>
             <div class="topbar-actions">
               <a href="#/rooms" class="btn btn-secondary btn-sm" data-nav="/rooms">${getUiIcon(cfg, 'rooms', '🚪', 18)} الغرف</a>
+              ${renderAuthButton()}
               <a href="#/create" class="btn btn-primary btn-sm" data-nav="/create">أنشئ إهداءً</a>
             </div>
           </div>
@@ -727,6 +858,7 @@
       </div>
     `;
     bindNavLinks(appEl);
+    bindAuthButtons(appEl, renderLanding);
   }
 
   // ========== 2. ROOMS VIEW ==========
@@ -775,6 +907,7 @@
               <a href="#/" class="brand" data-nav="/">${brandMark(cfg, 38)}<span>${esc(cfg.siteName)}</span></a>
               <div class="topbar-actions">
                 <a href="#/" class="btn btn-secondary btn-sm" data-nav="/">الرئيسية</a>
+                ${renderAuthButton()}
                 <a href="#/create" class="btn btn-primary btn-sm" data-nav="/create">+ إنشاء غرفة إهداء</a>
               </div>
             </div>
@@ -1485,6 +1618,10 @@
       const hasSender = Boolean(m.showSender && m.senderName);
       const cardAudio = findAudioInMemory(m);
       const isPlayingThis = state.activeCardMusic && cardAudio && state.activeCardMusic.url === cardAudio.url;
+      const isRoomAdmin = Boolean(gift.adminToken);
+      const isSiteAdmin = isSiteAdminBrowser();
+      const isAuthor = Boolean(m.authorId && m.authorId === getCurrentAuthorId());
+      const canDelete = isRoomAdmin || isSiteAdmin || isAuthor;
       return `
         <article class="memory-card note-color-${esc(m.cardColor || 'white')}" ${cardAudio ? `data-play-mem="${esc(m.id)}" style="cursor:pointer;${isPlayingThis ? 'outline:2.5px solid var(--accent);' : ''}"` : ''}>
           <div class="note-header">
@@ -1492,7 +1629,10 @@
               <span class="note-avatar">${esc(hasSender ? getInitial(m.senderName) : '✦')}</span>
               <span>${esc(hasSender ? m.senderName : 'مشاركة محبة')}</span>
             </span>
-            ${m.date ? `<span class="badge badge-neutral" style="font-size:0.74rem;">${esc(formatDateAr(m.date))}</span>` : ''}
+            <div style="display:flex;align-items:center;gap:6px;">
+              ${m.date ? `<span class="badge badge-neutral" style="font-size:0.74rem;">${esc(formatDateAr(m.date))}</span>` : ''}
+              ${canDelete ? `<button type="button" class="btn btn-ghost btn-sm" data-del-card="${esc(m.id)}" title="حذف الرسالة" style="min-height:28px;padding:2px 8px;color:var(--danger);">🗑️</button>` : ''}
+            </div>
           </div>
           ${m.mediaUrl && m.type === 'photo' ? `<div style="padding:4px 12px 0;"><img class="memory-media" loading="lazy" decoding="async" src="${esc(m.mediaUrl)}" alt="${esc(m.title || '')}" style="border-radius:12px;" /></div>` : ''}
           ${m.mediaUrl && m.type === 'video' ? `<div style="padding:4px 12px 0;"><video class="memory-media" controls src="${esc(m.mediaUrl)}" style="border-radius:12px;background:#000;"></video></div>` : ''}
@@ -1728,6 +1868,34 @@
         render();
       });
       appEl.querySelectorAll('[data-vm]').forEach((b) => b.addEventListener('click', () => { state.viewMode = b.getAttribute('data-vm'); render(); }));
+      bindAuthButtons(appEl, render);
+      appEl.querySelectorAll('[data-del-card]').forEach((btn) => {
+        btn.addEventListener('click', async (e) => {
+          e.stopPropagation();
+          const memId = btn.getAttribute('data-del-card');
+          if (!confirm('هل تريد حذف هذه الرسالة؟')) return;
+          gift.memories = (gift.memories || []).filter((m) => m.id !== memId);
+          gift.updatedAt = new Date().toISOString();
+          const all = getGifts();
+          const idx = all.findIndex((x) => x.slug === gift.slug);
+          if (idx >= 0) { all[idx] = gift; saveGifts(all); }
+          try {
+            if (gift.adminToken) {
+              await sbSaveRoom(gift);
+            } else {
+              await sbRpc('delete_room_memory', {
+                p_slug: gift.slug,
+                p_memory_id: memId,
+                p_author_id: getCurrentAuthorId(),
+                p_admin_token: '',
+                p_site_admin_token: isSiteAdminBrowser() ? getAdminSecret() : '',
+              });
+            }
+          } catch {}
+          showToast('تم حذف الرسالة.', 'success');
+          render();
+        });
+      });
       appEl.querySelectorAll('[data-play-mem]').forEach((card) => {
         card.addEventListener('click', (e) => {
           if (e.target.closest('a, video, audio, button')) return;
@@ -1813,7 +1981,20 @@
           showToast('أضف نصًا أو صورة أولًا.', 'error');
           return;
         }
-        const newMem = { id: 'mem_' + makeToken(5), type: state.comp.mediaUrl ? 'photo' : 'text', title: state.comp.title, text: state.comp.text, mediaUrl: state.comp.mediaUrl, senderName: state.comp.senderName, showSender: state.comp.showSender, cardColor: state.comp.cardColor, visibility: 'visible', date: new Date().toISOString().slice(0, 10) };
+        const curUser = getCurrentUser();
+        const newMem = {
+          id: 'mem_' + makeToken(5),
+          authorId: getCurrentAuthorId(),
+          type: state.comp.mediaUrl ? 'photo' : 'text',
+          title: state.comp.title,
+          text: state.comp.text,
+          mediaUrl: state.comp.mediaUrl,
+          senderName: state.comp.senderName || (curUser ? curUser.username : ''),
+          showSender: state.comp.showSender,
+          cardColor: state.comp.cardColor,
+          visibility: 'visible',
+          date: new Date().toISOString().slice(0, 10),
+        };
         gift.memories.push(newMem);
         gift.updatedAt = new Date().toISOString();
         const all = getGifts();
@@ -1870,6 +2051,7 @@
       bindNavLinks(appEl);
       return;
     }
+    localStorage.setItem(SITE_ADMIN_UNLOCKED_KEY, '1');
     let cfg = getSiteConfig();
     let tab = 'canvas';
     let modal = null;
