@@ -242,6 +242,69 @@
     return window.location.href.split('#')[0] + '#' + hashPath;
   }
 
+  function utf8ToBase64Url(str) {
+    const bytes = new TextEncoder().encode(str);
+    let bin = '';
+    for (let i = 0; i < bytes.length; i++) bin += String.fromCharCode(bytes[i]);
+    return btoa(bin).replace(/\+/g, '-').replace(/\//g, '_').replace(/=+$/, '');
+  }
+
+  function base64UrlToUtf8(b64u) {
+    let b64 = String(b64u || '').replace(/-/g, '+').replace(/_/g, '/');
+    while (b64.length % 4) b64 += '=';
+    const bin = atob(b64);
+    const bytes = new Uint8Array(bin.length);
+    for (let i = 0; i < bin.length; i++) bytes[i] = bin.charCodeAt(i);
+    return new TextDecoder().decode(bytes);
+  }
+
+  function buildShareablePayload(gift) {
+    let strippedMedia = false;
+    const clone = JSON.parse(JSON.stringify(gift));
+    // Never leak admin token inside recipient share link
+    delete clone.adminToken;
+    // Strip large inline base64 data URLs so the share link stays usable across browsers/WhatsApp
+    if (clone.theme && typeof clone.theme.wallpaperUrl === 'string' && clone.theme.wallpaperUrl.startsWith('data:') && clone.theme.wallpaperUrl.length > 4000) {
+      clone.theme.wallpaperUrl = '';
+      if (clone.theme.wallpaper === 'custom') clone.theme.wallpaper = 'dots';
+      strippedMedia = true;
+    }
+    if (Array.isArray(clone.memories)) {
+      clone.memories = clone.memories
+        .filter((m) => m.visibility !== 'deleted')
+        .map((m) => {
+          if (typeof m.mediaUrl === 'string' && m.mediaUrl.startsWith('data:') && m.mediaUrl.length > 4000) {
+            strippedMedia = true;
+            return { ...m, mediaUrl: '' };
+          }
+          return m;
+        });
+    }
+    if (clone.branches && Array.isArray(clone.branches.options)) {
+      clone.branches.options = clone.branches.options.map((o) => {
+        if (typeof o.mediaUrl === 'string' && o.mediaUrl.startsWith('data:') && o.mediaUrl.length > 4000) {
+          strippedMedia = true;
+          return { ...o, mediaUrl: '', mediaType: '' };
+        }
+        return o;
+      });
+    }
+    return {
+      encoded: utf8ToBase64Url(JSON.stringify(clone)),
+      strippedMedia,
+    };
+  }
+
+  function decodeSharedGift(encoded) {
+    try {
+      const obj = JSON.parse(base64UrlToUtf8(encoded));
+      if (!obj || typeof obj !== 'object' || !obj.slug) return null;
+      return obj;
+    } catch {
+      return null;
+    }
+  }
+
   // Hash Router
   const appEl = document.getElementById('app');
   let activeKeyHandler = null;
@@ -764,16 +827,27 @@
       if (!state.isSaved) {
         return `<div class="card" style="text-align:center;"><h3>احفظ الإهداء للحصول على الروابط</h3><button type="button" class="btn btn-primary btn-lg" id="save-now-btn">نشر الإهداء الآن</button></div>`;
       }
-      const rUrl = baseHashUrl('/gift/' + g.slug);
-      const cUrl = baseHashUrl('/contribute/' + g.contribToken);
+      const sharePayload = buildShareablePayload(g);
+      const rUrl = baseHashUrl('/gift/' + g.slug + '?d=' + sharePayload.encoded);
+      const cUrl = baseHashUrl('/contribute/' + g.contribToken + '?d=' + sharePayload.encoded);
       const mUrl = baseHashUrl('/manage/' + g.adminToken);
       return `
         <div class="card">
-          <h3 style="margin-top:0;">روابط الإهداء</h3>
-          <div class="field"><label>رابط المستلم / الغرفة</label><div class="link-box"><span class="link-url">${esc(rUrl)}</span><button type="button" class="btn btn-secondary btn-sm" data-copy="${esc(rUrl)}">نسخ</button><a class="btn btn-primary btn-sm" href="#/gift/${esc(g.slug)}" data-nav="/gift/${esc(g.slug)}">فتح</a></div></div>
+          <h3 style="margin-top:0;">روابط الإهداء (تعمل على أي جهاز!)</h3>
+          ${sharePayload.strippedMedia ? `
+            <div class="alert alert-warning" style="margin-bottom:12px;">
+              <strong>ملاحظة:</strong> هذا الإهداء يحتوي على صور/فيديو مرفوعة محليًا كبيرة الحجم، لذلك تم استثناؤها من الرابط المختصر. لتظهر الصور لأي شخص عبر الرابط استخدم <strong>رابط صورة مباشر (https://...)</strong> أو اضغط <strong>«تصدير ملف الغرفة»</strong> وأرسله له.
+            </div>
+          ` : `
+            <div class="alert alert-success" style="margin-bottom:12px;">
+              رابط المستلم يحتوي على بيانات الغرفة كاملة — يفتح مباشرة عند أي شخص تشاركه معه من أي جهاز!
+            </div>
+          `}
+          <div class="field"><label>رابط المستلم / الغرفة (شاركه مع أي شخص)</label><div class="link-box"><span class="link-url">${esc(rUrl)}</span><button type="button" class="btn btn-secondary btn-sm" data-copy="${esc(rUrl)}">نسخ</button><a class="btn btn-primary btn-sm" href="#/gift/${esc(g.slug)}" data-nav="/gift/${esc(g.slug)}">فتح</a></div></div>
           <div class="field"><label>رابط المساهمة</label><div class="link-box"><span class="link-url">${esc(cUrl)}</span><button type="button" class="btn btn-secondary btn-sm" data-copy="${esc(cUrl)}">نسخ</button><a class="btn btn-secondary btn-sm" href="#/contribute/${esc(g.contribToken)}" data-nav="/contribute/${esc(g.contribToken)}">فتح</a></div></div>
-          <div class="field"><label>رابط الإدارة الخاص</label><div class="link-box"><span class="link-url">${esc(mUrl)}</span><button type="button" class="btn btn-secondary btn-sm" data-copy="${esc(mUrl)}">نسخ</button></div></div>
+          <div class="field"><label>رابط الإدارة الخاص (سري — على جهازك)</label><div class="link-box"><span class="link-url">${esc(mUrl)}</span><button type="button" class="btn btn-secondary btn-sm" data-copy="${esc(mUrl)}">نسخ</button></div></div>
           <div style="display:flex;gap:8px;flex-wrap:wrap;margin-top:14px;">
+            <button type="button" class="btn btn-secondary btn-sm" id="export-gift-btn">⬇ تصدير ملف الغرفة (JSON)</button>
             <button type="button" class="btn btn-danger btn-sm" id="del-gift-btn">حذف الإهداء نهائيًا</button>
           </div>
         </div>
@@ -890,6 +964,15 @@
       appEl.querySelector('#sec-h')?.addEventListener('input', (e) => { state.gift.secretMessage.hint = e.target.value; });
       appEl.querySelector('#sec-m')?.addEventListener('input', (e) => { state.gift.secretMessage.message = e.target.value; });
 
+      appEl.querySelector('#export-gift-btn')?.addEventListener('click', () => {
+        const blob = new Blob([JSON.stringify(state.gift, null, 2)], { type: 'application/json' });
+        const a = document.createElement('a');
+        a.href = URL.createObjectURL(blob);
+        a.download = 'zekra-' + state.gift.slug + '.json';
+        a.click();
+        setTimeout(() => URL.revokeObjectURL(a.href), 1500);
+        showToast('تم تصدير ملف الغرفة.', 'success');
+      });
       appEl.querySelector('#del-gift-btn')?.addEventListener('click', () => {
         if (!confirm('هل أنت متأكد من حذف الإهداء نهائيًا؟')) return;
         saveGifts(getGifts().filter((x) => x.adminToken !== state.gift.adminToken));
@@ -901,11 +984,23 @@
   }
 
   // ========== 4. RECIPIENT WALL + PRESENTATION ==========
-  function renderRecipient(slug, presentParam) {
+  function renderRecipient(slug, presentParam, sharedData) {
     const cfg = getSiteConfig();
-    const gift = getGifts().find((g) => g.slug === slug && g.status === 'published');
+    let gift = getGifts().find((g) => g.slug === slug && g.status === 'published');
+    if (!gift && sharedData) {
+      const decoded = decodeSharedGift(sharedData);
+      if (decoded) {
+        gift = decoded;
+        // Save locally so it stays accessible in this visitor's browser & /rooms
+        const all = getGifts();
+        if (!all.some((x) => x.slug === gift.slug)) {
+          all.unshift(gift);
+          saveGifts(all);
+        }
+      }
+    }
     if (!gift) {
-      appEl.innerHTML = `<main class="container container-narrow" style="padding:60px 18px;text-align:center;"><div class="card"><h2>الغرفة غير متاحة</h2><a href="#/rooms" class="btn btn-primary" data-nav="/rooms">تصفح الغرف</a></div></main>`;
+      appEl.innerHTML = `<main class="container container-narrow" style="padding:60px 18px;text-align:center;"><div class="card"><h2>الغرفة غير متاحة</h2><p style="color:var(--text-muted);">تأكد من نسخ رابط المشاركة كاملًا من منشئ الغرفة.</p><a href="#/rooms" class="btn btn-primary" data-nav="/rooms">تصفح الغرف</a></div></main>`;
       bindNavLinks(appEl);
       return;
     }
@@ -1166,15 +1261,26 @@
   }
 
   // ========== 5. CONTRIBUTOR VIEW ==========
-  function renderContributor(token) {
-    const gift = getGifts().find((g) => g.contribToken === token);
+  function renderContributor(token, sharedData) {
+    let gift = getGifts().find((g) => g.contribToken === token);
+    if (!gift && sharedData) {
+      const decoded = decodeSharedGift(sharedData);
+      if (decoded) {
+        gift = decoded;
+        const all = getGifts();
+        if (!all.some((x) => x.slug === gift.slug)) {
+          all.unshift(gift);
+          saveGifts(all);
+        }
+      }
+    }
     if (!gift) {
       appEl.innerHTML = `<main class="container container-narrow" style="padding:60px 18px;text-align:center;"><div class="card"><h2>رابط المساهمة غير صالح</h2><a href="#/" class="btn btn-primary" data-nav="/">الرئيسية</a></div></main>`;
       bindNavLinks(appEl);
       return;
     }
     // Reuse recipient wall with composer opened!
-    navigate('/gift/' + gift.slug);
+    navigate('/gift/' + gift.slug + (sharedData ? '?d=' + sharedData : ''));
   }
 
   // ========== 6. SITE ADMIN VISUAL BUILDER ==========
@@ -1460,9 +1566,9 @@
     let m = path.match(/^\/manage\/([^/]+)$/);
     if (m) return renderCreator(decodeURIComponent(m[1]), '');
     m = path.match(/^\/contribute\/([^/]+)$/);
-    if (m) return renderContributor(decodeURIComponent(m[1]));
+    if (m) return renderContributor(decodeURIComponent(m[1]), params.get('d') || '');
     m = path.match(/^\/gift\/([^/]+)$/);
-    if (m) return renderRecipient(decodeURIComponent(m[1]), params.get('present') || '');
+    if (m) return renderRecipient(decodeURIComponent(m[1]), params.get('present') || '', params.get('d') || '');
     m = path.match(/^\/admin\/([^/]+)$/);
     if (m) return renderAdmin(decodeURIComponent(m[1]));
     return renderLanding();
