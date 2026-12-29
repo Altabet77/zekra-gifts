@@ -1408,6 +1408,7 @@
       lastShareUrl: '',
       musicCollapsed: false,
       musicMuted: false,
+      ytPaused: false,
       activeCardMusic: null,
       comp: { type: 'photo', title: '', text: '', mediaUrl: '', senderName: '', showSender: true, cardColor: 'butter' },
     };
@@ -1616,12 +1617,11 @@
           <button type="button" class="padlet-fab" id="open-comp"><span class="padlet-fab-plus">+</span><span>أضف بطاقة</span></button>
 
           ${musicInfo.type === 'youtube' ? `
-            <div style="position:fixed;bottom:14px;right:14px;z-index:70;width:${state.musicCollapsed ? 'auto' : 'min(88vw, 310px)'};background:var(--surface);border:1px solid var(--border);border-radius:16px;padding:8px;box-shadow:var(--shadow-lg);">
-              <div style="display:flex;align-items:center;justify-content:space-between;gap:8px;margin-bottom:${state.musicCollapsed ? '0' : '6px'};">
-                <span style="font-size:0.82rem;font-weight:700;overflow:hidden;text-overflow:ellipsis;white-space:nowrap;">🎵 ${esc(gift.music.title || 'موسيقى الخلفية')}</span>
-                <button type="button" class="btn btn-ghost btn-sm" id="toggle-music-box" style="min-height:28px;padding:2px 8px;">${state.musicCollapsed ? 'إظهار' : 'تصغير'}</button>
-              </div>
-              <iframe style="width:100%;height:${state.musicCollapsed ? '1px' : '150px'};border:0;border-radius:10px;${state.musicCollapsed ? 'opacity:0;pointer-events:none;position:absolute;' : ''}" src="${esc(musicInfo.embedUrl)}" allow="autoplay; encrypted-media" allowfullscreen></iframe>
+            <div class="audio-dock">
+              <button type="button" class="btn btn-primary btn-sm" id="yt-toggle-btn">${state.ytPaused ? '▶ تشغيل' : '⏸ إيقاف'}</button>
+              <div class="audio-dock-title">🎵 ${esc(musicInfo.title || gift.music.title || 'صوت في الخلفية')}</div>
+              ${state.activeCardMusic ? `<button type="button" class="btn btn-ghost btn-sm" id="music-close-btn" aria-label="إغلاق">✕</button>` : ''}
+              ${!state.ytPaused ? `<iframe title="audio-only" style="width:1px;height:1px;opacity:0;pointer-events:none;position:fixed;left:-9999px;top:-9999px;border:0;" src="${esc(musicInfo.embedUrl)}" allow="autoplay; encrypted-media"></iframe>` : ''}
             </div>
           ` : musicInfo.type === 'spotify' ? `
             <div style="position:fixed;bottom:14px;right:14px;z-index:70;width:${state.musicCollapsed ? 'auto' : 'min(88vw, 310px)'};background:var(--surface);border:1px solid var(--border);border-radius:16px;padding:8px;box-shadow:var(--shadow-lg);">
@@ -1693,6 +1693,8 @@
 
       bindNavLinks(appEl);
       appEl.querySelector('#toggle-music-box')?.addEventListener('click', () => { state.musicCollapsed = !state.musicCollapsed; render(); });
+      appEl.querySelector('#yt-toggle-btn')?.addEventListener('click', () => { state.ytPaused = !state.ytPaused; render(); });
+      appEl.querySelector('#music-close-btn')?.addEventListener('click', () => { state.activeCardMusic = null; state.ytPaused = false; render(); });
       appEl.querySelector('#dock-play-btn')?.addEventListener('click', () => {
         if (!bgAudio) return;
         if (bgAudio.paused) bgAudio.play().then(render).catch(() => {});
@@ -1715,6 +1717,7 @@
           if (bgAudio) { bgAudio.pause(); bgAudio = null; }
           state.activeCardMusic = { ...src, title: mem.title || (mem.showSender && mem.senderName ? 'صوت من ' + mem.senderName : 'صوت الرسالة') };
           state.musicCollapsed = false;
+          state.ytPaused = false;
           if (src.type === 'audio') {
             bgAudio = new Audio(src.url);
             bgAudio.muted = state.musicMuted;
