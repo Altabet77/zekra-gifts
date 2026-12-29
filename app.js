@@ -713,6 +713,248 @@
   let activeKeyHandler = null;
   let activeTimer = null;
 
+  // ========== CELEBRATION ANIMATIONS (CANVAS) & SOUNDBOARD (WEB AUDIO) ==========
+  let fxAudioCtx = null;
+  function getFxAudioCtx() {
+    if (!fxAudioCtx) {
+      const Ctx = window.AudioContext || window.webkitAudioContext;
+      if (Ctx) fxAudioCtx = new Ctx();
+    }
+    if (fxAudioCtx && fxAudioCtx.state === 'suspended') {
+      fxAudioCtx.resume().catch(() => {});
+    }
+    return fxAudioCtx;
+  }
+
+  function playNoiseBurst(ctx, duration, freq, q, gainLevel, startDelay) {
+    const t0 = ctx.currentTime + (startDelay || 0);
+    const bufferSize = Math.max(1, Math.floor(ctx.sampleRate * duration));
+    const buffer = ctx.createBuffer(1, bufferSize, ctx.sampleRate);
+    const data = buffer.getChannelData(0);
+    for (let i = 0; i < bufferSize; i++) data[i] = Math.random() * 2 - 1;
+    const noise = ctx.createBufferSource();
+    noise.buffer = buffer;
+    const filter = ctx.createBiquadFilter();
+    filter.type = 'bandpass';
+    filter.frequency.setValueAtTime(freq, t0);
+    filter.Q.setValueAtTime(q || 1.2, t0);
+    const gain = ctx.createGain();
+    gain.gain.setValueAtTime(0.001, t0);
+    gain.gain.exponentialRampToValueAtTime(gainLevel, t0 + 0.015);
+    gain.gain.exponentialRampToValueAtTime(0.001, t0 + duration);
+    noise.connect(filter);
+    filter.connect(gain);
+    gain.connect(ctx.destination);
+    noise.start(t0);
+    noise.stop(t0 + duration + 0.02);
+  }
+
+  function playTone(ctx, freq, endFreq, duration, type, gainLevel, startDelay) {
+    const t0 = ctx.currentTime + (startDelay || 0);
+    const osc = ctx.createOscillator();
+    osc.type = type || 'sine';
+    osc.frequency.setValueAtTime(freq, t0);
+    if (endFreq && endFreq !== freq) {
+      osc.frequency.exponentialRampToValueAtTime(endFreq, t0 + duration);
+    }
+    const gain = ctx.createGain();
+    gain.gain.setValueAtTime(0.001, t0);
+    gain.gain.exponentialRampToValueAtTime(gainLevel, t0 + 0.015);
+    gain.gain.exponentialRampToValueAtTime(0.001, t0 + duration);
+    osc.connect(gain);
+    gain.connect(ctx.destination);
+    osc.start(t0);
+    osc.stop(t0 + duration + 0.03);
+  }
+
+  function playFxSound(kind) {
+    if (!kind || kind === 'none') return;
+    const ctx = getFxAudioCtx();
+    if (!ctx) return;
+    if (kind === 'fireworks') {
+      // Launch whistle + 2 deep booms + sparkles
+      playTone(ctx, 420, 1180, 0.28, 'sine', 0.09, 0);
+      playNoiseBurst(ctx, 0.55, 160, 0.7, 0.34, 0.26);
+      playTone(ctx, 130, 42, 0.42, 'triangle', 0.28, 0.26);
+      playNoiseBurst(ctx, 0.38, 1800, 1.5, 0.14, 0.42);
+      playNoiseBurst(ctx, 0.45, 140, 0.7, 0.26, 0.85);
+      playNoiseBurst(ctx, 0.35, 2200, 1.8, 0.12, 1.0);
+    } else if (kind === 'confetti') {
+      // Joyful celebration shimmer chord + light applause crackle
+      [523.25, 659.25, 783.99, 1046.5].forEach((f, idx) => {
+        playTone(ctx, f, f * 1.01, 0.5, 'triangle', 0.12, idx * 0.06);
+      });
+      for (let i = 0; i < 6; i++) {
+        playNoiseBurst(ctx, 0.12, 1400 + Math.random() * 900, 1.1, 0.12, 0.1 + i * 0.09);
+      }
+    } else if (kind === 'poppers') {
+      // Crisp double party-popper pop!
+      playTone(ctx, 260, 60, 0.09, 'square', 0.22, 0);
+      playNoiseBurst(ctx, 0.24, 1700, 0.9, 0.28, 0.01);
+      playTone(ctx, 300, 65, 0.09, 'square', 0.18, 0.24);
+      playNoiseBurst(ctx, 0.28, 1950, 0.9, 0.24, 0.25);
+      playTone(ctx, 880, 1320, 0.22, 'sine', 0.09, 0.28);
+    } else if (kind === 'chime') {
+      [523.25, 659.25, 783.99, 987.77, 1046.5].forEach((f, idx) => {
+        playTone(ctx, f, f, 0.55, 'sine', 0.14, idx * 0.09);
+      });
+    }
+  }
+
+  let fxCanvas = null;
+  let fxParticles = [];
+  let fxRaf = null;
+  const FX_COLORS = ['#ff5f6d', '#ffc371', '#4facfe', '#43e97b', '#f857a6', '#ffd200', '#a18cd1', '#ffffff'];
+
+  function ensureFxCanvas() {
+    if (!fxCanvas || !document.body.contains(fxCanvas)) {
+      fxCanvas = document.createElement('canvas');
+      fxCanvas.id = 'zekra-fx-canvas';
+      fxCanvas.style.cssText = 'position:fixed;inset:0;width:100vw;height:100vh;pointer-events:none;z-index:135;';
+      document.body.appendChild(fxCanvas);
+    }
+    fxCanvas.width = window.innerWidth;
+    fxCanvas.height = window.innerHeight;
+    return fxCanvas;
+  }
+
+  function spawnFireworks() {
+    const W = window.innerWidth;
+    const H = window.innerHeight;
+    const bursts = 4;
+    for (let b = 0; b < bursts; b++) {
+      setTimeout(() => {
+        const cx = W * (0.2 + Math.random() * 0.6);
+        const cy = H * (0.15 + Math.random() * 0.35);
+        const color = FX_COLORS[Math.floor(Math.random() * FX_COLORS.length)];
+        const count = 42;
+        for (let i = 0; i < count; i++) {
+          const angle = (Math.PI * 2 * i) / count + (Math.random() - 0.5) * 0.18;
+          const speed = 2.2 + Math.random() * 4.5;
+          fxParticles.push({
+            kind: 'spark',
+            x: cx,
+            y: cy,
+            vx: Math.cos(angle) * speed,
+            vy: Math.sin(angle) * speed,
+            gravity: 0.06,
+            drag: 0.975,
+            alpha: 1,
+            decay: 0.013 + Math.random() * 0.01,
+            size: 2.6 + Math.random() * 2.4,
+            color: i % 3 === 0 ? '#ffffff' : color,
+          });
+        }
+        startFxLoop();
+      }, b * 320);
+    }
+  }
+
+  function spawnConfetti() {
+    const W = window.innerWidth;
+    for (let i = 0; i < 85; i++) {
+      fxParticles.push({
+        kind: 'confetti',
+        x: Math.random() * W,
+        y: -20 - Math.random() * 180,
+        vx: (Math.random() - 0.5) * 2.6,
+        vy: 2.2 + Math.random() * 3.4,
+        gravity: 0.04,
+        drag: 0.995,
+        rot: Math.random() * Math.PI * 2,
+        vRot: (Math.random() - 0.5) * 0.22,
+        w: 7 + Math.random() * 6,
+        h: 4 + Math.random() * 5,
+        alpha: 1,
+        decay: 0.004 + Math.random() * 0.003,
+        color: FX_COLORS[Math.floor(Math.random() * FX_COLORS.length)],
+      });
+    }
+    startFxLoop();
+  }
+
+  function spawnPoppers() {
+    const W = window.innerWidth;
+    const H = window.innerHeight;
+    const sides = [
+      { x: 10, y: H - 20, baseAngle: -Math.PI / 3 },
+      { x: W - 10, y: H - 20, baseAngle: (-2 * Math.PI) / 3 },
+    ];
+    sides.forEach((s) => {
+      for (let i = 0; i < 48; i++) {
+        const angle = s.baseAngle + (Math.random() - 0.5) * 0.72;
+        const speed = 7 + Math.random() * 9.5;
+        fxParticles.push({
+          kind: 'confetti',
+          x: s.x,
+          y: s.y,
+          vx: Math.cos(angle) * speed,
+          vy: Math.sin(angle) * speed,
+          gravity: 0.18,
+          drag: 0.975,
+          rot: Math.random() * Math.PI * 2,
+          vRot: (Math.random() - 0.5) * 0.3,
+          w: 7 + Math.random() * 6,
+          h: 4 + Math.random() * 5,
+          alpha: 1,
+          decay: 0.006 + Math.random() * 0.005,
+          color: FX_COLORS[Math.floor(Math.random() * FX_COLORS.length)],
+        });
+      }
+    });
+    startFxLoop();
+  }
+
+  function launchCelebrationEffect(type) {
+    if (!type || type === 'none') return;
+    ensureFxCanvas();
+    if (type === 'fireworks' || type === 'all') spawnFireworks();
+    if (type === 'confetti' || type === 'all') spawnConfetti();
+    if (type === 'poppers' || type === 'all') spawnPoppers();
+  }
+
+  function startFxLoop() {
+    if (fxRaf) return;
+    const canvas = ensureFxCanvas();
+    const ctx = canvas.getContext('2d');
+    function tick() {
+      ctx.clearRect(0, 0, canvas.width, canvas.height);
+      const next = [];
+      for (let i = 0; i < fxParticles.length; i++) {
+        const p = fxParticles[i];
+        p.vx *= p.drag;
+        p.vy = p.vy * p.drag + p.gravity;
+        p.x += p.vx;
+        p.y += p.vy;
+        p.alpha -= p.decay;
+        if (p.alpha <= 0 || p.y > canvas.height + 60) continue;
+        ctx.save();
+        ctx.globalAlpha = Math.max(0, p.alpha);
+        ctx.fillStyle = p.color;
+        if (p.kind === 'spark') {
+          ctx.beginPath();
+          ctx.arc(p.x, p.y, p.size, 0, Math.PI * 2);
+          ctx.fill();
+        } else {
+          p.rot += p.vRot;
+          ctx.translate(p.x, p.y);
+          ctx.rotate(p.rot);
+          ctx.fillRect(-p.w / 2, -p.h / 2, p.w, p.h);
+        }
+        ctx.restore();
+        next.push(p);
+      }
+      fxParticles = next;
+      if (fxParticles.length > 0) {
+        fxRaf = requestAnimationFrame(tick);
+      } else {
+        fxRaf = null;
+        if (fxCanvas) { fxCanvas.remove(); fxCanvas = null; }
+      }
+    }
+    fxRaf = requestAnimationFrame(tick);
+  }
+
   function syncPersistentMusic(musicInfo, paused) {
     let host = document.getElementById('zekra-persistent-music-host');
     if (!musicInfo || musicInfo.type !== 'youtube' || paused) {
@@ -1053,6 +1295,12 @@
         allowWallQuickPost: true,
       },
       music: { enabled: false, url: '', title: '' },
+      effects: {
+        onEnterAnimation: 'none',
+        welcomeSound: 'none',
+        welcomeSoundUrl: '',
+        showEffectsButton: true,
+      },
       sectionsOrder: ['branches', 'memories', 'secret', 'closing'],
       branches: {
         enabled: true,
@@ -1246,6 +1494,59 @@
           </div>
         `;
       }
+      if (state.activeTab === 'effects') {
+        if (!g.effects) g.effects = { onEnterAnimation: 'none', welcomeSound: 'none', welcomeSoundUrl: '', showEffectsButton: true };
+        const fx = g.effects;
+        return `
+          <div class="card">
+            <h3 style="margin-top:0;">🎉 المؤثرات والأنيميشن والأصوات عند الدخول</h3>
+            <p style="color:var(--text-muted);font-size:0.9rem;margin-top:0;">اختر أنيميشن وصوت ترحيبي يشتغل فور ضغط المستلم على زر فتح الغرفة، مع لوحة مؤثرات وساوند بورد للزوار.</p>
+
+            <div class="field">
+              <label>أنيميشن الدخول التلقائي</label>
+              <div class="choice-grid">
+                ${[
+                  { id: 'none', label: 'بدون' },
+                  { id: 'fireworks', label: '🎆 ألعاب نارية' },
+                  { id: 'confetti', label: '🎊 زينة متساقطة' },
+                  { id: 'poppers', label: '🎉 مفرقعات زينة' },
+                  { id: 'all', label: '✨ الكل معًا' },
+                ].map((opt) => `<button type="button" class="choice-card ${(fx.onEnterAnimation || 'none') === opt.id ? 'selected' : ''}" data-fx-anim="${opt.id}"><strong>${opt.label}</strong></button>`).join('')}
+              </div>
+              <button type="button" class="btn btn-secondary btn-sm" id="fx-test-anim" style="margin-top:10px;">▶ تجربة الأنيميشن الآن</button>
+            </div>
+
+            <hr style="border:none;border-top:1px solid var(--border);margin:18px 0;" />
+
+            <div class="field">
+              <label>الصوت الترحيبي عند دخول الغرفة</label>
+              <div class="choice-grid">
+                ${[
+                  { id: 'none', label: 'بدون' },
+                  { id: 'fireworks', label: '🎆 صوت ألعاب نارية' },
+                  { id: 'confetti', label: '🎊 صوت زينة واحتفال' },
+                  { id: 'poppers', label: '🎉 صوت مفرقعات' },
+                  { id: 'chime', label: '🔔 جرس ترحيب' },
+                  { id: 'custom', label: '🎧 صوت مخصص' },
+                ].map((opt) => `<button type="button" class="choice-card ${(fx.welcomeSound || 'none') === opt.id ? 'selected' : ''}" data-fx-snd="${opt.id}"><strong>${opt.label}</strong></button>`).join('')}
+              </div>
+              <button type="button" class="btn btn-secondary btn-sm" id="fx-test-snd" style="margin-top:10px;">🔊 تجربة الصوت الآن</button>
+              ${fx.welcomeSound === 'custom' ? `
+                <div class="upload-zone" style="margin-top:10px;">
+                  <input type="file" accept="audio/*" id="fx-snd-upload" />
+                  <input class="input" style="margin-top:8px;" dir="ltr" placeholder="أو رابط صوت مباشر MP3 / WAV / OGG" id="fx-snd-url" value="${esc(fx.welcomeSoundUrl && !fx.welcomeSoundUrl.startsWith('data:') ? fx.welcomeSoundUrl : '')}" />
+                  ${fx.welcomeSoundUrl ? `<div style="margin-top:6px;font-size:0.84rem;color:var(--success);">✓ تم إرفاق الصوت الترحيبي <button type="button" class="btn btn-ghost btn-sm" id="fx-snd-clear">إزالة</button></div>` : ''}
+                </div>
+              ` : ''}
+            </div>
+
+            <div class="switch-row" style="margin-top:14px;">
+              <label for="fx-show-btn">إظهار زر المؤثرات والساوند بورد (🎉) للزوار داخل الغرفة</label>
+              <input id="fx-show-btn" type="checkbox" ${fx.showEffectsButton !== false ? 'checked' : ''} />
+            </div>
+          </div>
+        `;
+      }
       if (state.activeTab === 'music') {
         const srcInfo = parseMusicSource(g.music.url);
         return `
@@ -1344,6 +1645,7 @@
         { id: 'basic', label: 'الأساسية والتصميم' },
         { id: 'memories', label: `الذكريات (${state.gift.memories.length})` },
         { id: 'presentation', label: '▶ العرض التقديمي' },
+        { id: 'effects', label: '🎉 المؤثرات والأصوات' },
         { id: 'music', label: 'الموسيقى' },
         { id: 'branches', label: 'المسارات' },
         { id: 'secret', label: 'الرسالة السرية' },
@@ -1431,6 +1733,48 @@
 
       appEl.querySelector('#f-pdef')?.addEventListener('change', (e) => { state.gift.theme.layout = e.target.checked ? 'presentation' : 'wall'; render(); });
       appEl.querySelector('#goto-mem')?.addEventListener('click', () => { state.activeTab = 'memories'; render(); });
+      appEl.querySelectorAll('[data-fx-anim]').forEach((b) => b.addEventListener('click', () => {
+        if (!state.gift.effects) state.gift.effects = {};
+        state.gift.effects.onEnterAnimation = b.getAttribute('data-fx-anim');
+        render();
+      }));
+      appEl.querySelector('#fx-test-anim')?.addEventListener('click', () => {
+        const a = state.gift.effects?.onEnterAnimation || 'confetti';
+        launchCelebrationEffect(a === 'none' ? 'confetti' : a);
+      });
+      appEl.querySelectorAll('[data-fx-snd]').forEach((b) => b.addEventListener('click', () => {
+        if (!state.gift.effects) state.gift.effects = {};
+        state.gift.effects.welcomeSound = b.getAttribute('data-fx-snd');
+        render();
+      }));
+      appEl.querySelector('#fx-test-snd')?.addEventListener('click', () => {
+        const fx = state.gift.effects || {};
+        if (fx.welcomeSound === 'custom' && fx.welcomeSoundUrl) {
+          new Audio(fx.welcomeSoundUrl).play().catch(() => showToast('تعذر تشغيل الصوت المخصص.', 'error'));
+        } else {
+          playFxSound(fx.welcomeSound && fx.welcomeSound !== 'none' ? fx.welcomeSound : 'chime');
+        }
+      });
+      appEl.querySelector('#fx-snd-url')?.addEventListener('input', (e) => {
+        if (!state.gift.effects) state.gift.effects = {};
+        state.gift.effects.welcomeSoundUrl = e.target.value.trim();
+      });
+      appEl.querySelector('#fx-snd-clear')?.addEventListener('click', () => {
+        if (state.gift.effects) state.gift.effects.welcomeSoundUrl = '';
+        render();
+      });
+      appEl.querySelector('#fx-snd-upload')?.addEventListener('change', async (e) => {
+        try {
+          if (!state.gift.effects) state.gift.effects = {};
+          state.gift.effects.welcomeSoundUrl = await readFileAsDataUrl(e.target.files[0]);
+          showToast('تم رفع الصوت الترحيبي.', 'success');
+          render();
+        } catch (err) { showToast(err.message, 'error'); }
+      });
+      appEl.querySelector('#fx-show-btn')?.addEventListener('change', (e) => {
+        if (!state.gift.effects) state.gift.effects = {};
+        state.gift.effects.showEffectsButton = e.target.checked;
+      });
       appEl.querySelector('#m-en')?.addEventListener('change', (e) => { state.gift.music.enabled = e.target.checked; });
       appEl.querySelector('#m-title')?.addEventListener('input', (e) => { state.gift.music.title = e.target.value; });
       appEl.querySelector('#m-url')?.addEventListener('input', (e) => {
@@ -1569,6 +1913,7 @@
       musicMuted: false,
       musicVolume: 75,
       musicPopoverOpen: false,
+      fxPopoverOpen: false,
       ytPaused: false,
       activeCardMusic: null,
       comp: { type: 'photo', title: '', text: '', mediaUrl: '', senderName: '', showSender: true, cardColor: 'butter' },
@@ -1697,6 +2042,20 @@
           state.started = true;
           if (isPresDefault) { state.presentOpen = true; state.presentIndex = 0; }
           if (bgAudio) { bgAudio.play().catch(() => {}); }
+          // Launch configured welcome animation & sound on room entry!
+          const fx = gift.effects || {};
+          if (fx.onEnterAnimation && fx.onEnterAnimation !== 'none') {
+            launchCelebrationEffect(fx.onEnterAnimation);
+          }
+          if (fx.welcomeSound === 'custom' && fx.welcomeSoundUrl) {
+            try {
+              const wAudio = new Audio(fx.welcomeSoundUrl);
+              wAudio.volume = 0.85;
+              wAudio.play().catch(() => {});
+            } catch {}
+          } else if (fx.welcomeSound && fx.welcomeSound !== 'none') {
+            playFxSound(fx.welcomeSound);
+          }
           render();
         });
         return;
@@ -1785,6 +2144,32 @@
 
           <button type="button" class="padlet-fab" id="open-comp"><span class="padlet-fab-plus">+</span><span>أضف بطاقة</span></button>
 
+          ${(!gift.effects || gift.effects.showEffectsButton !== false) ? `
+            <div style="position:fixed;bottom:20px;right:${musicInfo.type !== 'none' ? '84px' : '20px'};z-index:140;display:flex;flex-direction:column;align-items:flex-end;gap:8px;">
+              ${state.fxPopoverOpen ? `
+                <div style="background:var(--surface);border:1px solid var(--border);border-radius:18px;padding:12px 14px;box-shadow:var(--shadow-lg);min-width:255px;max-width:88vw;">
+                  <div style="display:flex;align-items:center;justify-content:space-between;margin-bottom:8px;">
+                    <strong style="font-size:0.9rem;">🎉 المؤثرات والساوند بورد</strong>
+                    <button type="button" class="btn btn-ghost btn-sm" id="fx-close-btn" style="min-height:24px;padding:0 6px;">✕</button>
+                  </div>
+                  <div style="font-size:0.78rem;color:var(--text-muted);font-weight:700;margin-bottom:6px;">الأنيميشن</div>
+                  <div style="display:flex;gap:6px;flex-wrap:wrap;margin-bottom:10px;">
+                    <button type="button" class="btn btn-secondary btn-sm" data-launch-fx="fireworks">🎆 ألعاب نارية</button>
+                    <button type="button" class="btn btn-secondary btn-sm" data-launch-fx="confetti">🎊 زينة</button>
+                    <button type="button" class="btn btn-secondary btn-sm" data-launch-fx="poppers">🎉 مفرقعات</button>
+                  </div>
+                  <div style="font-size:0.78rem;color:var(--text-muted);font-weight:700;margin-bottom:6px;">الساوند بورد</div>
+                  <div style="display:flex;gap:6px;flex-wrap:wrap;">
+                    <button type="button" class="btn btn-primary btn-sm" data-play-fx="fireworks">🔊 ألعاب نارية</button>
+                    <button type="button" class="btn btn-primary btn-sm" data-play-fx="confetti">🔊 زينة</button>
+                    <button type="button" class="btn btn-primary btn-sm" data-play-fx="poppers">🔊 مفرقعات</button>
+                  </div>
+                </div>
+              ` : ''}
+              <button type="button" id="fx-fab-btn" aria-label="المؤثرات والساوند بورد" style="width:54px;height:54px;border-radius:50%;border:1.5px solid var(--border);background:var(--surface);color:var(--text);font-size:1.45rem;cursor:pointer;display:grid;place-items:center;box-shadow:0 10px 26px rgba(0,0,0,0.18);">🎉</button>
+            </div>
+          ` : ''}
+
           ${musicInfo.type !== 'none' ? `
             <div style="position:fixed;bottom:20px;right:20px;z-index:140;display:flex;flex-direction:column;align-items:flex-end;gap:8px;">
               ${state.musicPopoverOpen ? `
@@ -1865,7 +2250,15 @@
       bindNavLinks(appEl);
       // Keep YouTube background audio alive seamlessly across ALL slides, tabs, and views!
       syncPersistentMusic(musicInfo, state.ytPaused);
-      appEl.querySelector('#music-fab-btn')?.addEventListener('click', () => { state.musicPopoverOpen = !state.musicPopoverOpen; render(); });
+      appEl.querySelector('#fx-fab-btn')?.addEventListener('click', () => { state.fxPopoverOpen = !state.fxPopoverOpen; state.musicPopoverOpen = false; render(); });
+      appEl.querySelector('#fx-close-btn')?.addEventListener('click', () => { state.fxPopoverOpen = false; render(); });
+      appEl.querySelectorAll('[data-launch-fx]').forEach((b) => b.addEventListener('click', () => {
+        launchCelebrationEffect(b.getAttribute('data-launch-fx'));
+      }));
+      appEl.querySelectorAll('[data-play-fx]').forEach((b) => b.addEventListener('click', () => {
+        playFxSound(b.getAttribute('data-play-fx'));
+      }));
+      appEl.querySelector('#music-fab-btn')?.addEventListener('click', () => { state.musicPopoverOpen = !state.musicPopoverOpen; state.fxPopoverOpen = false; render(); });
       appEl.querySelector('#music-vol-slider')?.addEventListener('input', (e) => {
         const val = Number(e.target.value);
         state.musicVolume = val;
