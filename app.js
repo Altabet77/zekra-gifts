@@ -1408,15 +1408,41 @@
       lastShareUrl: '',
       musicCollapsed: false,
       musicMuted: false,
+      activeCardMusic: null,
       comp: { type: 'photo', title: '', text: '', mediaUrl: '', senderName: '', showSender: true, cardColor: 'butter' },
     };
 
-    const musicInfo = gift.music && gift.music.enabled ? parseMusicSource(gift.music.url) : { type: 'none' };
+    const roomMusicInfo = gift.music && gift.music.enabled ? parseMusicSource(gift.music.url) : { type: 'none' };
     let bgAudio = null;
-    if (musicInfo.type === 'audio') {
-      bgAudio = new Audio(musicInfo.url);
+    if (roomMusicInfo.type === 'audio') {
+      bgAudio = new Audio(roomMusicInfo.url);
       bgAudio.loop = true;
       bgAudio.volume = 0.65;
+    }
+
+    function findAudioInMemory(m) {
+      if (m.audioUrl) {
+        const s = parseMusicSource(m.audioUrl);
+        if (s.type !== 'none') return s;
+      }
+      if (m.mediaUrl && m.type !== 'photo' && m.type !== 'video') {
+        const s = parseMusicSource(m.mediaUrl);
+        if (s.type !== 'none') return s;
+      }
+      const urls = String(m.text || '').match(/https?:\/\/[^\s"'<>]+/gi) || [];
+      for (const u of urls) {
+        const s = parseMusicSource(u);
+        if (s.type === 'youtube' || s.type === 'spotify' || s.type === 'audio') return s;
+      }
+      return null;
+    }
+
+    function getActiveMusic() {
+      if (state.activeCardMusic) return state.activeCardMusic;
+      if (roomMusicInfo.type !== 'none') {
+        return { ...roomMusicInfo, title: gift.music?.title || 'موسيقى الخلفية' };
+      }
+      return { type: 'none' };
     }
 
     function getMemories() {
@@ -1454,8 +1480,10 @@
 
     function renderMemCard(m) {
       const hasSender = Boolean(m.showSender && m.senderName);
+      const cardAudio = findAudioInMemory(m);
+      const isPlayingThis = state.activeCardMusic && cardAudio && state.activeCardMusic.url === cardAudio.url;
       return `
-        <article class="memory-card note-color-${esc(m.cardColor || 'white')}">
+        <article class="memory-card note-color-${esc(m.cardColor || 'white')}" ${cardAudio ? `data-play-mem="${esc(m.id)}" style="cursor:pointer;${isPlayingThis ? 'outline:2.5px solid var(--accent);' : ''}"` : ''}>
           <div class="note-header">
             <span class="note-author">
               <span class="note-avatar">${esc(hasSender ? getInitial(m.senderName) : '✦')}</span>
@@ -1467,7 +1495,13 @@
           ${m.mediaUrl && m.type === 'video' ? `<div style="padding:4px 12px 0;"><video class="memory-media" controls src="${esc(m.mediaUrl)}" style="border-radius:12px;background:#000;"></video></div>` : ''}
           <div class="memory-body" style="padding:14px 16px 16px;">
             ${m.title ? `<h3 class="memory-title">${esc(m.title)}</h3>` : ''}
-            ${m.text ? `<p class="memory-text" style="margin-bottom:0;">${esc(m.text)}</p>` : ''}
+            ${m.text ? `<p class="memory-text" style="margin-bottom:${cardAudio ? '10px' : '0'};">${esc(m.text)}</p>` : ''}
+            ${cardAudio ? `
+              <div style="display:flex;align-items:center;justify-content:space-between;gap:8px;padding:8px 12px;border-radius:12px;background:var(--accent-soft);color:var(--accent);font-weight:700;font-size:0.86rem;">
+                <span>${isPlayingThis ? '🔊 قيد التشغيل الآن...' : '▶ اضغط لتشغيل الصوت'}</span>
+                <span style="font-size:0.76rem;opacity:0.85;">${cardAudio.type === 'youtube' ? 'YouTube' : cardAudio.type === 'spotify' ? 'Spotify' : 'صوت'}</span>
+              </div>
+            ` : ''}
           </div>
         </article>
       `;
@@ -1503,6 +1537,7 @@
       const slides = getSlides();
       const sIdx = Math.min(state.presentIndex, slides.length - 1);
       const sl = slides[sIdx];
+      const musicInfo = getActiveMusic();
 
       appEl.innerHTML = `
         <div class="padlet-board ${wallClass}" style="${wallStyle}">
@@ -1669,6 +1704,27 @@
         render();
       });
       appEl.querySelectorAll('[data-vm]').forEach((b) => b.addEventListener('click', () => { state.viewMode = b.getAttribute('data-vm'); render(); }));
+      appEl.querySelectorAll('[data-play-mem]').forEach((card) => {
+        card.addEventListener('click', (e) => {
+          if (e.target.closest('a, video, audio, button')) return;
+          const memId = card.getAttribute('data-play-mem');
+          const mem = getMemories().find((x) => x.id === memId);
+          if (!mem) return;
+          const src = findAudioInMemory(mem);
+          if (!src) return;
+          if (bgAudio) { bgAudio.pause(); bgAudio = null; }
+          state.activeCardMusic = { ...src, title: mem.title || (mem.showSender && mem.senderName ? 'صوت من ' + mem.senderName : 'صوت الرسالة') };
+          state.musicCollapsed = false;
+          if (src.type === 'audio') {
+            bgAudio = new Audio(src.url);
+            bgAudio.muted = state.musicMuted;
+            bgAudio.volume = 0.85;
+            bgAudio.play().catch(() => {});
+          }
+          showToast('▶ جارٍ تشغيل الصوت...', 'success');
+          render();
+        });
+      });
       appEl.querySelectorAll('[data-br]').forEach((b) => b.addEventListener('click', () => { state.branchId = b.getAttribute('data-br'); render(); }));
       appEl.querySelector('#sec-in')?.addEventListener('input', (e) => { state.secretInput = e.target.value; });
       appEl.querySelector('#sec-hint')?.addEventListener('click', () => { state.showHint = !state.showHint; render(); });
